@@ -1,4 +1,5 @@
 from django.db.models import Q
+from django.utils import timezone
 from .models import Jogador, Dupla, Partida
 
 
@@ -136,7 +137,6 @@ def filtrar_por_periodo(ano=None, trimestre=None):
     Returns:
         QuerySet de partidas filtradas
     """
-    from django.utils import timezone
     if ano is None:
         ano = timezone.now().year
     partidas = Partida.objects.filter(data__year=ano)
