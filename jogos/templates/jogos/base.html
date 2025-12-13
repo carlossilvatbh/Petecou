@@ -141,7 +141,15 @@
                 <li><a href="{% url 'jogos:lancar_resultado' %}">Lançar Resultado</a></li>
                 <li><a href="{% url 'jogos:ranking_individual' %}">Ranking Individual</a></li>
                 <li><a href="{% url 'jogos:ranking_duplas' %}">Ranking de Duplas</a></li>
-                <li><a href="/admin/">Admin</a></li>
+                {% if user.is_authenticated %}
+                    {% if user.is_staff %}
+                        <li><a href="/admin/">Admin</a></li>
+                    {% endif %}
+                    <li><a href="{% url 'logout' %}">Sair ({{ user.first_name|default:user.username }})</a></li>
+                {% else %}
+                    <li><a href="{% url 'login' %}">Entrar</a></li>
+                    <li><a href="{% url 'jogos:cadastro' %}">Cadastrar</a></li>
+                {% endif %}
             </ul>
         </div>
     </div>

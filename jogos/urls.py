@@ -1,4 +1,5 @@
 from django.urls import path
+from django.contrib.auth import views as auth_views
 from . import views
 
 app_name = 'jogos'
@@ -11,5 +12,6 @@ urlpatterns = [
          name='ranking_duplas'),
     path('lancar-resultado/', views.lancar_resultado_view,
          name='lancar_resultado'),
+    path('cadastro/', views.cadastro_view, name='cadastro'),
     path('health/', views.health_check, name='health_check'),
 ]

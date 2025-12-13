@@ -1,0 +1,101 @@
+{% extends 'jogos/base.html' %}
+
+{% block title %}Cadastro - Peteca Scout{% endblock %}
+
+{% block content %}
+<div style="max-width: 500px; margin: 0 auto;">
+    <h2 style="text-align: center;">📝 Cadastro de Jogador</h2>
+    <p style="text-align: center; color: #7f8c8d; margin-bottom: 30px;">
+        Crie sua conta para participar das partidas de peteca.
+    </p>
+
+    <form method="post" style="background-color: white; padding: 30px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
+        {% csrf_token %}
+        
+        <div style="margin-bottom: 20px;">
+            <label for="id_nome_completo" style="font-weight: bold; display: block; margin-bottom: 5px;">
+                Nome Completo:
+            </label>
+            <input type="text" name="nome_completo" id="id_nome_completo" 
+                   value="{{ form.nome_completo.value|default:'' }}"
+                   placeholder="Digite seu nome completo" required
+                   style="width: 100%; padding: 10px; border: 2px solid #3498db; border-radius: 5px; font-size: 16px; box-sizing: border-box;">
+            {% if form.nome_completo.errors %}
+                <p style="color: #e74c3c; margin-top: 5px; font-size: 14px;">
+                    {{ form.nome_completo.errors.0 }}
+                </p>
+            {% endif %}
+        </div>
+        
+        <div style="margin-bottom: 20px;">
+            <label for="id_email" style="font-weight: bold; display: block; margin-bottom: 5px;">
+                Email:
+            </label>
+            <input type="email" name="email" id="id_email"
+                   value="{{ form.email.value|default:'' }}"
+                   placeholder="Digite seu email" required
+                   style="width: 100%; padding: 10px; border: 2px solid #3498db; border-radius: 5px; font-size: 16px; box-sizing: border-box;">
+            {% if form.email.errors %}
+                <p style="color: #e74c3c; margin-top: 5px; font-size: 14px;">
+                    {{ form.email.errors.0 }}
+                </p>
+            {% endif %}
+        </div>
+        
+        <div style="margin-bottom: 20px;">
+            <label for="id_password1" style="font-weight: bold; display: block; margin-bottom: 5px;">
+                Senha:
+            </label>
+            <input type="password" name="password1" id="id_password1"
+                   placeholder="Digite sua senha" required
+                   style="width: 100%; padding: 10px; border: 2px solid #3498db; border-radius: 5px; font-size: 16px; box-sizing: border-box;">
+            {% if form.password1.errors %}
+                <p style="color: #e74c3c; margin-top: 5px; font-size: 14px;">
+                    {{ form.password1.errors.0 }}
+                </p>
+            {% endif %}
+            <small style="color: #7f8c8d; display: block; margin-top: 5px;">
+                A senha deve ter pelo menos 8 caracteres e não pode ser muito comum.
+            </small>
+        </div>
+        
+        <div style="margin-bottom: 30px;">
+            <label for="id_password2" style="font-weight: bold; display: block; margin-bottom: 5px;">
+                Confirmar Senha:
+            </label>
+            <input type="password" name="password2" id="id_password2"
+                   placeholder="Confirme sua senha" required
+                   style="width: 100%; padding: 10px; border: 2px solid #3498db; border-radius: 5px; font-size: 16px; box-sizing: border-box;">
+            {% if form.password2.errors %}
+                <p style="color: #e74c3c; margin-top: 5px; font-size: 14px;">
+                    {{ form.password2.errors.0 }}
+                </p>
+            {% endif %}
+        </div>
+        
+        {% if form.non_field_errors %}
+            <div style="background-color: #f8d7da; color: #721c24; padding: 15px; border-radius: 5px; margin-bottom: 20px; border: 1px solid #f5c6cb;">
+                {% for error in form.non_field_errors %}
+                    <p style="margin: 0;">{{ error }}</p>
+                {% endfor %}
+            </div>
+        {% endif %}
+        
+        <button type="submit" style="background-color: #27ae60; color: white; border: none; padding: 15px 30px; border-radius: 5px; font-size: 18px; font-weight: bold; cursor: pointer; width: 100%;">
+            🎯 Criar Conta
+        </button>
+    </form>
+    
+    <div style="margin-top: 30px; text-align: center;">
+        <p style="color: #7f8c8d;">
+            Já tem uma conta? 
+            <a href="{% url 'login' %}" style="color: #3498db; text-decoration: none; font-weight: bold;">
+                Faça login
+            </a>
+        </p>
+        <a href="{% url 'jogos:home' %}" style="color: #3498db; text-decoration: none; font-weight: bold;">
+            ← Voltar ao Início
+        </a>
+    </div>
+</div>
+{% endblock %}
