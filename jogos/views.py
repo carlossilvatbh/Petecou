@@ -5,7 +5,8 @@ from django.core.exceptions import ValidationError
 from django.http import JsonResponse
 from django.conf import settings
 from .utils import ranking_individual, ranking_duplas, filtrar_por_periodo
-from .models import Dupla, Partida
+from .models import Dupla, Partida, Jogador
+from .forms import CadastroUsuarioForm
 
 
 def ranking_individual_view(request):
@@ -173,3 +174,26 @@ def _test_db_connection():
             return True
     except Exception:
         return False
+
+
+def cadastro_view(request):
+    """View para cadastro de novos usuários/jogadores."""
+    if request.user.is_authenticated:
+        return redirect('jogos:home')
+
+    if request.method == 'POST':
+        form = CadastroUsuarioForm(request.POST)
+        if form.is_valid():
+            user = form.save()
+            # Create associated Jogador
+            nome_completo = form.cleaned_data['nome_completo']
+            Jogador.objects.create(nome=nome_completo, user=user)
+            messages.success(
+                request,
+                'Cadastro realizado com sucesso! Faça login para continuar.'
+            )
+            return redirect('login')
+    else:
+        form = CadastroUsuarioForm()
+
+    return render(request, 'jogos/cadastro.html', {'form': form})
