@@ -63,6 +63,12 @@ if not DEBUG:
         '.onrender.com',
     ])
 
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get('CSRF_TRUSTED_ORIGINS', '').split(',')
+    if origin.strip()
+]
+
 
 # Application definition
 
@@ -198,12 +204,15 @@ STORAGES = {
 
 # Security settings for production
 if not DEBUG:
+    if os.environ.get('USE_PROXY_SSL_HEADER', 'True').lower() != 'false':
+        SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
     SECURE_BROWSER_XSS_FILTER = True
     SECURE_CONTENT_TYPE_NOSNIFF = True
     X_FRAME_OPTIONS = 'DENY'
-    SECURE_HSTS_SECONDS = 31536000
-    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
-    SECURE_HSTS_PRELOAD = True
+    if os.environ.get('ENABLE_HSTS', 'True').lower() == 'true':
+        SECURE_HSTS_SECONDS = 31536000
+        SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+        SECURE_HSTS_PRELOAD = True
 
 # Logging configuration for production debugging
 LOGGING = {
