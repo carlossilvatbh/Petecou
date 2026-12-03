@@ -1,6 +1,16 @@
-from django.db.models import Q
 from django.utils import timezone
-from .models import Jogador, Dupla, Partida
+from .models import Partida
+
+
+def _fetch_partidas_com_duplas(partidas_queryset=None):
+    """Retorna queryset de partidas com duplas e jogadores pré-carregados."""
+    if partidas_queryset is None:
+        partidas_queryset = Partida.objects.all()
+    return partidas_queryset.select_related(
+        'dupla1', 'dupla2'
+    ).prefetch_related(
+        'dupla1__jogadores', 'dupla2__jogadores'
+    )
 
 
 def ranking_individual(partidas_queryset=None):
@@ -13,67 +23,77 @@ def ranking_individual(partidas_queryset=None):
     Returns:
         Lista de dicionários com estatísticas dos jogadores
     """
-    if partidas_queryset is None:
-        partidas_queryset = Partida.objects.all()
+    partidas = _fetch_partidas_com_duplas(partidas_queryset)
+    stats = {}
 
-    jogadores = Jogador.objects.all()
+    for partida in partidas:
+        dupla1_jogadores = list(partida.dupla1.jogadores.all())
+        dupla2_jogadores = list(partida.dupla2.jogadores.all())
+        d1_venceu = partida.pontos_dupla1 > partida.pontos_dupla2
+        d2_venceu = partida.pontos_dupla2 > partida.pontos_dupla1
+        houve_capotinho = partida.tem_capotinho()
+        dupla_cap = partida.dupla_capotinho() if houve_capotinho else None
+
+        seen_in_match = set()
+        for dupla, jogadores, pontos, venceu in (
+            (partida.dupla1, dupla1_jogadores, partida.pontos_dupla1, d1_venceu),
+            (partida.dupla2, dupla2_jogadores, partida.pontos_dupla2, d2_venceu),
+        ):
+            deu_capotinho = venceu and houve_capotinho
+            tomou_capotinho = (
+                not venceu and houve_capotinho and dupla_cap == dupla
+            )
+            for jogador in jogadores:
+                if jogador.id in seen_in_match:
+                    continue
+                seen_in_match.add(jogador.id)
+
+                entry = stats.setdefault(
+                    jogador.id,
+                    {
+                        'jogador': jogador,
+                        'partidas': 0,
+                        'pontos': 0,
+                        'vitorias': 0,
+                        'capotinhos_dados': 0,
+                        'capotinhos_tomados': 0,
+                    },
+                )
+                entry['partidas'] += 1
+                entry['pontos'] += pontos
+                if venceu:
+                    entry['vitorias'] += 1
+                    if deu_capotinho:
+                        entry['capotinhos_dados'] += 1
+                elif tomou_capotinho:
+                    entry['capotinhos_tomados'] += 1
+
     ranking = []
-
-    for jogador in jogadores:
-        partidas = partidas_queryset.filter(
-            Q(dupla1__jogadores=jogador) | Q(dupla2__jogadores=jogador)
+    for entry in stats.values():
+        total_partidas = entry['partidas']
+        media_pontos = (
+            entry['pontos'] / total_partidas if total_partidas > 0 else 0
         )
-        total_partidas = partidas.count()
-
-        if total_partidas == 0:
-            continue
-
-        total_pontos = 0
-        total_vitorias = 0
-        capotinhos_dados = 0  # Capotinhos que o jogador deu
-        capotinhos_tomados = 0  # Capotinhos que o jogador tomou
-
-        for partida in partidas:
-            if jogador in partida.dupla1.jogadores.all():
-                pontos = partida.pontos_dupla1
-                venceu = partida.pontos_dupla1 > partida.pontos_dupla2
-                dupla_jogador = partida.dupla1
-            else:
-                pontos = partida.pontos_dupla2
-                venceu = partida.pontos_dupla2 > partida.pontos_dupla1
-                dupla_jogador = partida.dupla2
-
-            total_pontos += pontos
-            if venceu:
-                total_vitorias += 1
-                # Se venceu e adversário fez <= 10, deu capotinho
-                if partida.tem_capotinho():
-                    capotinhos_dados += 1
-            else:
-                # Se perdeu e fez <= 10, tomou capotinho
-                if (partida.tem_capotinho() and
-                        partida.dupla_capotinho() == dupla_jogador):
-                    capotinhos_tomados += 1
-
-        media_pontos = (total_pontos / total_partidas
-                        if total_partidas > 0 else 0)
-        eficiencia = ((total_vitorias / total_partidas) * 100
-                      if total_partidas > 0 else 0)
-
+        eficiencia = (
+            (entry['vitorias'] / total_partidas) * 100
+            if total_partidas > 0 else 0
+        )
         ranking.append({
-            'jogador': jogador,
+            'jogador': entry['jogador'],
             'partidas': total_partidas,
-            'pontos': total_pontos,
-            'vitorias': total_vitorias,
+            'pontos': entry['pontos'],
+            'vitorias': entry['vitorias'],
             'media_pontos': media_pontos,
             'eficiencia': eficiencia,
-            'capotinhos_dados': capotinhos_dados,
-            'capotinhos_tomados': capotinhos_tomados,
+            'capotinhos_dados': entry['capotinhos_dados'],
+            'capotinhos_tomados': entry['capotinhos_tomados'],
         })
 
     # Ordena por eficiência e depois por média de pontos
-    ranking.sort(key=lambda x: (x['eficiencia'], x['media_pontos']),
-                 reverse=True)
+    ranking.sort(
+        key=lambda x: (x['eficiencia'], x['media_pontos']),
+        reverse=True,
+    )
     return ranking
 
 
@@ -87,38 +107,52 @@ def ranking_duplas(partidas_queryset=None):
     Returns:
         Lista de dicionários com estatísticas das duplas
     """
-    if partidas_queryset is None:
-        partidas_queryset = Partida.objects.all()
+    partidas = _fetch_partidas_com_duplas(partidas_queryset)
+    stats = {}
 
-    duplas = Dupla.objects.all()
+    for partida in partidas:
+        vencedor = partida.vencedor()
+        houve_capotinho = partida.tem_capotinho()
+        dupla_cap = partida.dupla_capotinho() if houve_capotinho else None
+
+        seen_duplas = set()
+        for dupla in (partida.dupla1, partida.dupla2):
+            if dupla is None or dupla.id in seen_duplas:
+                continue
+            seen_duplas.add(dupla.id)
+
+            entry = stats.setdefault(
+                dupla.id,
+                {
+                    'dupla': dupla,
+                    'partidas': 0,
+                    'vitorias': 0,
+                    'capotinhos_dados': 0,
+                    'capotinhos_tomados': 0,
+                },
+            )
+            entry['partidas'] += 1
+            if vencedor == dupla:
+                entry['vitorias'] += 1
+                if houve_capotinho:
+                    entry['capotinhos_dados'] += 1
+            elif dupla_cap == dupla:
+                entry['capotinhos_tomados'] += 1
+
     ranking = []
-
-    for dupla in duplas:
-        partidas = partidas_queryset.filter(Q(dupla1=dupla) | Q(dupla2=dupla))
-        total_partidas = partidas.count()
-
-        if total_partidas == 0:
-            continue
-
-        total_vitorias = sum(1 for partida in partidas
-                             if partida.vencedor() == dupla)
-        eficiencia = ((total_vitorias / total_partidas) * 100
-                      if total_partidas > 0 else 0)
-
-        # Contabilizar capotinhos
-        capotinhos_dados = sum(1 for partida in partidas
-                               if (partida.vencedor() == dupla and
-                                   partida.tem_capotinho()))
-        capotinhos_tomados = sum(1 for partida in partidas
-                                 if (partida.dupla_capotinho() == dupla))
-
+    for entry in stats.values():
+        total_partidas = entry['partidas']
+        eficiencia = (
+            (entry['vitorias'] / total_partidas) * 100
+            if total_partidas > 0 else 0
+        )
         ranking.append({
-            'dupla': dupla,
+            'dupla': entry['dupla'],
             'partidas': total_partidas,
-            'vitorias': total_vitorias,
+            'vitorias': entry['vitorias'],
             'eficiencia': eficiencia,
-            'capotinhos_dados': capotinhos_dados,
-            'capotinhos_tomados': capotinhos_tomados,
+            'capotinhos_dados': entry['capotinhos_dados'],
+            'capotinhos_tomados': entry['capotinhos_tomados'],
         })
 
     # Ordena por número de vitórias e depois por eficiência
@@ -146,14 +180,18 @@ def filtrar_por_periodo(ano=None, trimestre=None):
             1: (1, 3),
             2: (4, 6),
             3: (7, 9),
-            4: (10, 12)
+            4: (10, 12),
         }
+        try:
+            trimestre_int = int(trimestre)
+        except (ValueError, TypeError):
+            trimestre_int = None
 
-        if int(trimestre) in trimestres:
-            inicio, fim = trimestres[int(trimestre)]
+        if trimestre_int in trimestres:
+            inicio, fim = trimestres[trimestre_int]
             partidas = partidas.filter(
                 data__month__gte=inicio,
-                data__month__lte=fim
+                data__month__lte=fim,
             )
 
     return partidas

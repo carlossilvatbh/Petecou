@@ -37,18 +37,28 @@
             padding: 0;
             display: flex;
             justify-content: center;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
         }
         .nav li {
-            margin: 0 15px;
+            margin: 0 10px;
         }
-        .nav a {
+        .nav a,
+        .nav button.nav-link-btn {
             color: white;
             text-decoration: none;
             padding: 10px 15px;
             border-radius: 5px;
             transition: background-color 0.3s;
+            background: transparent;
+            border: none;
+            font: inherit;
+            cursor: pointer;
+            display: inline-block;
         }
-        .nav a:hover {
+        .nav a:hover,
+        .nav button.nav-link-btn:hover {
             background-color: #2c3e50;
         }
         .content {
@@ -145,10 +155,14 @@
                     {% if user.is_staff %}
                         <li><a href="/admin/">Admin</a></li>
                     {% endif %}
-                    <li><a href="{% url 'logout' %}">Sair ({{ user.first_name|default:user.username }})</a></li>
+                    <li>
+                        <form method="post" action="{% url 'logout' %}" style="display: inline;">
+                            {% csrf_token %}
+                            <button type="submit" class="nav-link-btn">Sair ({{ user.first_name|default:user.username }})</button>
+                        </form>
+                    </li>
                 {% else %}
                     <li><a href="{% url 'login' %}">Entrar</a></li>
-                    <li><a href="{% url 'jogos:cadastro' %}">Cadastrar</a></li>
                 {% endif %}
             </ul>
         </div>

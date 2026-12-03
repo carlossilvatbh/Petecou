@@ -11,8 +11,11 @@ https://docs.djangoproject.com/en/4.2/ref/settings/
 """
 
 import os
-import dj_database_url
+import sys
 from pathlib import Path
+
+import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -22,9 +25,14 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/4.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
+if os.environ.get('RENDER') and not os.environ.get('SECRET_KEY'):
+    raise ImproperlyConfigured(
+        'SECRET_KEY deve estar configurada em produção.'
+    )
+
 SECRET_KEY = os.environ.get(
     'SECRET_KEY',
-    'django-insecure-8um3@-hls^@)i6r!o!l84k*y0&5$9v4y%v0j8y3mw&c=v*6!6f'
+    'django-insecure-8um3@-hls^@)i6r!o!l84k*y0&5$9v4y%v0j8y3mw&c=v*6!6f',
 )
 
 # SECURITY WARNING: don't run with debug turned on in production!
@@ -34,9 +42,14 @@ DEBUG = os.environ.get('DEBUG', 'False').lower() == 'true'
 ALLOWED_HOSTS = [
     'localhost',
     '127.0.0.1',
-    '*.render.com',
-    '*.onrender.com',
 ]
+
+extra_hosts = [
+    host.strip()
+    for host in os.environ.get('ALLOWED_HOSTS', '').split(',')
+    if host.strip()
+]
+ALLOWED_HOSTS.extend(extra_hosts)
 
 # Add any Render hostname dynamically
 render_hostname = os.environ.get('RENDER_EXTERNAL_HOSTNAME')
@@ -47,7 +60,7 @@ if render_hostname:
 if not DEBUG:
     ALLOWED_HOSTS.extend([
         '.render.com',
-        '.onrender.com'
+        '.onrender.com',
     ])
 
 
@@ -146,9 +159,9 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/4.2/topics/i18n/
 
-LANGUAGE_CODE = 'en-us'
+LANGUAGE_CODE = 'pt-br'
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = 'America/Sao_Paulo'
 
 USE_I18N = True
 
@@ -166,8 +179,19 @@ STATICFILES_DIRS = [
     os.path.join(BASE_DIR, 'static'),
 ]
 
-# Static files storage (for production)
-STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
+# Static files storage (Django 4.2+)
+STORAGES = {
+    'default': {
+        'BACKEND': 'django.core.files.storage.FileSystemStorage',
+    },
+    'staticfiles': {
+        'BACKEND': (
+            'whitenoise.storage.CompressedManifestStaticFilesStorage'
+            if not DEBUG and 'test' not in sys.argv
+            else 'django.contrib.staticfiles.storage.StaticFilesStorage'
+        ),
+    },
+}
 
 # Security settings for production
 if not DEBUG:
@@ -208,3 +232,26 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 LOGIN_REDIRECT_URL = '/'
 LOGOUT_REDIRECT_URL = '/'
 LOGIN_URL = '/login/'
+
+# Email configuration for OTT
+if os.environ.get('EMAIL_HOST'):
+    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+    EMAIL_HOST = os.environ.get('EMAIL_HOST')
+    EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '587'))
+    EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
+    EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
+    EMAIL_USE_TLS = (
+        os.environ.get('EMAIL_USE_TLS', 'True').lower() == 'true'
+    )
+else:
+    EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+
+DEFAULT_FROM_EMAIL = os.environ.get(
+    'DEFAULT_FROM_EMAIL',
+    'Peteca Scout <noreply@petecou.com>',
+)
+
+# OTT settings
+OTT_EXPIRATION_MINUTES = int(os.environ.get('OTT_EXPIRATION_MINUTES', '10'))
+OTT_COOLDOWN_SECONDS = int(os.environ.get('OTT_COOLDOWN_SECONDS', '60'))
+OTT_MAX_ATTEMPTS = int(os.environ.get('OTT_MAX_ATTEMPTS', '5'))
