@@ -7,6 +7,10 @@ echo "🚀 Starting build process..."
 echo "📦 Installing Python dependencies..."
 pip install -r requirements.txt
 
+echo "🎨 Building Vue 3 frontend..."
+npm --prefix frontend ci
+npm --prefix frontend run build
+
 echo "🔧 Collecting static files..."
 python manage.py collectstatic --noinput
 

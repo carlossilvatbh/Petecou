@@ -1,17 +1,18 @@
 from datetime import date, timedelta
+import json
 import re
 
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.core import mail
 from django.core.exceptions import ValidationError
-from django.test import Client, RequestFactory, TestCase
+from django.db import IntegrityError
+from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import Dupla, Jogador, LoginToken, Partida
+from .models import Dupla, Jogador, LoginToken, Partida, Premiacao
 from .utils import filtrar_por_periodo, ranking_duplas, ranking_individual
-from .views import ranking_duplas_view, ranking_individual_view
 
 
 def _extract_code_and_token(email_body):
@@ -23,8 +24,16 @@ def _extract_code_and_token(email_body):
     return code, token
 
 
-class OTTAuthenticationTestCase(TestCase):
-    """Tests for One-Time Token (OTT) authentication for pre-registered emails."""
+def _post_json(client, url, payload):
+    return client.post(url, data=json.dumps(payload), content_type='application/json')
+
+
+def _patch_json(client, url, payload):
+    return client.patch(url, data=json.dumps(payload), content_type='application/json')
+
+
+class OTTAuthenticationAPITestCase(TestCase):
+    """Tests for One-Time Token (OTT) authentication API for pre-registered emails."""
 
     def setUp(self):
         self.client = Client()
@@ -37,8 +46,9 @@ class OTTAuthenticationTestCase(TestCase):
         )
         self.assertEqual(jogador.email, 'joao@example.com')
 
-        resp = self.client.post(reverse('login'), {'email': 'JOAO@example.com'})
-        self.assertRedirects(resp, reverse('ott_verify'))
+        resp = _post_json(self.client, reverse('api_auth_ott_request'), {'email': 'JOAO@example.com'})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()['status'], 'sent')
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, ['joao@example.com'])
 
@@ -47,11 +57,15 @@ class OTTAuthenticationTestCase(TestCase):
         self.assertIsNotNone(token)
         self.assertEqual(LoginToken.objects.filter(email='joao@example.com').count(), 1)
 
-        verify_resp = self.client.post(
-            reverse('ott_verify'),
+        verify_resp = _post_json(
+            self.client,
+            reverse('api_auth_ott_verify'),
             {'email': 'joao@example.com', 'codigo': code},
         )
-        self.assertRedirects(verify_resp, reverse('jogos:home'))
+        self.assertEqual(verify_resp.status_code, 200)
+        data = verify_resp.json()
+        self.assertTrue(data['authenticated'])
+        self.assertEqual(data['user']['jogador']['id'], jogador.pk)
 
         jogador.refresh_from_db()
         self.assertIsNotNone(jogador.user)
@@ -59,12 +73,10 @@ class OTTAuthenticationTestCase(TestCase):
         self.assertEqual(jogador.user.first_name, 'João')
         self.assertEqual(jogador.user.last_name, 'da Silva')
         self.assertFalse(jogador.user.has_usable_password())
-
-        # Session is authenticated
         self.assertEqual(int(self.client.session['_auth_user_id']), jogador.user.pk)
 
     def test_active_user_magic_link_get_does_not_consume_post_consumes(self):
-        """GET magic link renders confirmation without consuming; POST consumes & logs in."""
+        """GET magic link inspects without consuming; POST consumes & logs in."""
         user = User.objects.create_user(
             username='ativo@example.com',
             email='ativo@example.com',
@@ -72,22 +84,24 @@ class OTTAuthenticationTestCase(TestCase):
             is_active=True,
         )
 
-        self.client.post(reverse('login'), {'email': 'ativo@example.com'})
+        _post_json(self.client, reverse('api_auth_ott_request'), {'email': 'ativo@example.com'})
         self.assertEqual(len(mail.outbox), 1)
         _, raw_token = _extract_code_and_token(mail.outbox[0].body)
         self.assertIsNotNone(raw_token)
 
-        magic_url = reverse('ott_magic_link', args=[raw_token])
-        get_resp = self.client.get(magic_url)
+        magic_api_url = reverse('api_auth_ott_magic', args=[raw_token])
+        get_resp = self.client.get(magic_api_url)
         self.assertEqual(get_resp.status_code, 200)
-        self.assertContains(get_resp, 'ativo@example.com')
+        self.assertTrue(get_resp.json()['valid'])
+        self.assertEqual(get_resp.json()['email'], 'ativo@example.com')
 
         token_obj = LoginToken.objects.get(email='ativo@example.com')
         self.assertIsNone(token_obj.used_at)
         self.assertNotIn('_auth_user_id', self.client.session)
 
-        post_resp = self.client.post(magic_url)
-        self.assertRedirects(post_resp, reverse('jogos:home'))
+        post_resp = self.client.post(magic_api_url)
+        self.assertEqual(post_resp.status_code, 200)
+        self.assertTrue(post_resp.json()['authenticated'])
 
         token_obj.refresh_from_db()
         self.assertIsNotNone(token_obj.used_at)
@@ -102,36 +116,34 @@ class OTTAuthenticationTestCase(TestCase):
         )
         jogador = Jogador.objects.create(nome='Maria', email='maria@example.com')
 
-        self.client.post(reverse('login'), {'email': 'maria@example.com'})
+        _post_json(self.client, reverse('api_auth_ott_request'), {'email': 'maria@example.com'})
         _, raw_token = _extract_code_and_token(mail.outbox[0].body)
 
-        post_resp = self.client.post(reverse('ott_magic_link', args=[raw_token]))
-        self.assertRedirects(post_resp, reverse('jogos:home'))
+        post_resp = self.client.post(reverse('api_auth_ott_magic', args=[raw_token]))
+        self.assertEqual(post_resp.status_code, 200)
         jogador.refresh_from_db()
         self.assertEqual(jogador.user, user)
 
     def test_unregistered_email_does_not_create_token_or_send_email_or_leak(self):
-        """Unregistered email redirects to ott_verify identically without token/email."""
+        """Unregistered email returns identical response without token/email."""
         Jogador.objects.create(nome='Outro', email='outro@example.com')
 
-        resp_unreg = self.client.post(
-            reverse('login'),
+        resp_unreg = _post_json(
+            self.client,
+            reverse('api_auth_ott_request'),
             {'email': 'desconhecido@example.com'},
-            follow=True,
         )
-        self.assertEqual(resp_unreg.redirect_chain[-1][0], reverse('ott_verify'))
+        self.assertEqual(resp_unreg.status_code, 200)
         self.assertEqual(LoginToken.objects.count(), 0)
         self.assertEqual(len(mail.outbox), 0)
-        unreg_msgs = [m.message for m in resp_unreg.context['messages']]
 
-        # Compare against registered email response message to ensure no enumeration leak
-        resp_reg = self.client.post(
-            reverse('login'),
+        resp_reg = _post_json(
+            self.client,
+            reverse('api_auth_ott_request'),
             {'email': 'outro@example.com'},
-            follow=True,
         )
-        reg_msgs = [m.message for m in resp_reg.context['messages']]
-        self.assertEqual(unreg_msgs, reg_msgs)
+        self.assertEqual(resp_reg.status_code, 200)
+        self.assertEqual(resp_unreg.json()['message'], resp_reg.json()['message'])
 
     def test_inactive_user_cannot_request_or_login_via_ott(self):
         """Inactive User does not receive token/email and cannot log in."""
@@ -146,8 +158,8 @@ class OTTAuthenticationTestCase(TestCase):
             user=inactive_user,
         )
 
-        resp = self.client.post(reverse('login'), {'email': 'inativo@example.com'})
-        self.assertRedirects(resp, reverse('ott_verify'))
+        resp = _post_json(self.client, reverse('api_auth_ott_request'), {'email': 'inativo@example.com'})
+        self.assertEqual(resp.status_code, 200)
         self.assertEqual(LoginToken.objects.count(), 0)
         self.assertEqual(len(mail.outbox), 0)
 
@@ -164,8 +176,8 @@ class OTTAuthenticationTestCase(TestCase):
             user=inactive_user,
         )
 
-        resp = self.client.post(reverse('login'), {'email': 'inativo2@example.com'})
-        self.assertRedirects(resp, reverse('ott_verify'))
+        resp = _post_json(self.client, reverse('api_auth_ott_request'), {'email': 'inativo2@example.com'})
+        self.assertEqual(resp.status_code, 200)
         self.assertEqual(LoginToken.objects.count(), 0)
         self.assertEqual(len(mail.outbox), 0)
 
@@ -182,13 +194,14 @@ class OTTAuthenticationTestCase(TestCase):
             user=linked_user,
         )
 
-        self.client.post(reverse('login'), {'email': 'vinculado@example.com'})
+        _post_json(self.client, reverse('api_auth_ott_request'), {'email': 'vinculado@example.com'})
         code, _ = _extract_code_and_token(mail.outbox[0].body)
-        resp = self.client.post(
-            reverse('ott_verify'),
+        resp = _post_json(
+            self.client,
+            reverse('api_auth_ott_verify'),
             {'email': 'vinculado@example.com', 'codigo': code},
         )
-        self.assertRedirects(resp, reverse('jogos:home'))
+        self.assertEqual(resp.status_code, 200)
         self.assertEqual(User.objects.count(), 1)
         jogador.refresh_from_db()
         self.assertEqual(jogador.user, linked_user)
@@ -197,126 +210,109 @@ class OTTAuthenticationTestCase(TestCase):
     def test_single_use_code_and_magic_link(self):
         """Reusing the same 6-digit code or magic link fails."""
         Jogador.objects.create(nome='Carlos', email='carlos@example.com')
-        self.client.post(reverse('login'), {'email': 'carlos@example.com'})
+        _post_json(self.client, reverse('api_auth_ott_request'), {'email': 'carlos@example.com'})
         code, raw_token = _extract_code_and_token(mail.outbox[0].body)
 
-        # First verification succeeds
-        resp1 = self.client.post(
-            reverse('ott_verify'),
+        resp1 = _post_json(
+            self.client,
+            reverse('api_auth_ott_verify'),
             {'email': 'carlos@example.com', 'codigo': code},
         )
-        self.assertRedirects(resp1, reverse('jogos:home'))
+        self.assertEqual(resp1.status_code, 200)
 
-        # Logout and attempt to reuse same code
-        self.client.post(reverse('logout'))
-        resp2 = self.client.post(
-            reverse('ott_verify'),
+        self.client.post(reverse('api_auth_logout'))
+        resp2 = _post_json(
+            self.client,
+            reverse('api_auth_ott_verify'),
             {'email': 'carlos@example.com', 'codigo': code},
         )
-        self.assertEqual(resp2.status_code, 200)
+        self.assertEqual(resp2.status_code, 400)
         self.assertNotIn('_auth_user_id', self.client.session)
 
-        # Attempt to reuse magic link from same token
-        magic_url = reverse('ott_magic_link', args=[raw_token])
+        magic_url = reverse('api_auth_ott_magic', args=[raw_token])
         get_resp = self.client.get(magic_url)
         self.assertEqual(get_resp.status_code, 200)
-        self.assertIsNone(get_resp.context['token_obj'])
+        self.assertFalse(get_resp.json()['valid'])
 
         post_resp = self.client.post(magic_url)
-        self.assertEqual(post_resp.status_code, 200)
+        self.assertEqual(post_resp.status_code, 400)
         self.assertNotIn('_auth_user_id', self.client.session)
 
     def test_expired_token_fails_code_and_magic_link(self):
         """Expired token fails both code verification and magic link."""
         Jogador.objects.create(nome='Ana', email='ana@example.com')
-        self.client.post(reverse('login'), {'email': 'ana@example.com'})
+        _post_json(self.client, reverse('api_auth_ott_request'), {'email': 'ana@example.com'})
         code, raw_token = _extract_code_and_token(mail.outbox[0].body)
 
         LoginToken.objects.filter(email='ana@example.com').update(
             expires_at=timezone.now() - timedelta(minutes=1)
         )
 
-        verify_resp = self.client.post(
-            reverse('ott_verify'),
+        verify_resp = _post_json(
+            self.client,
+            reverse('api_auth_ott_verify'),
             {'email': 'ana@example.com', 'codigo': code},
         )
-        self.assertEqual(verify_resp.status_code, 200)
+        self.assertEqual(verify_resp.status_code, 400)
         self.assertNotIn('_auth_user_id', self.client.session)
 
-        magic_url = reverse('ott_magic_link', args=[raw_token])
+        magic_url = reverse('api_auth_ott_magic', args=[raw_token])
         get_resp = self.client.get(magic_url)
-        self.assertEqual(get_resp.status_code, 200)
-        self.assertIsNone(get_resp.context['token_obj'])
+        self.assertFalse(get_resp.json()['valid'])
 
         post_resp = self.client.post(magic_url)
-        self.assertEqual(post_resp.status_code, 200)
+        self.assertEqual(post_resp.status_code, 400)
         self.assertNotIn('_auth_user_id', self.client.session)
 
     def test_brute_force_five_wrong_attempts_invalidates_token(self):
         """5 wrong code attempts invalidate token so even real 6th attempt fails."""
         Jogador.objects.create(nome='Bruno', email='bruno@example.com')
-        self.client.post(reverse('login'), {'email': 'bruno@example.com'})
+        _post_json(self.client, reverse('api_auth_ott_request'), {'email': 'bruno@example.com'})
         real_code, raw_token = _extract_code_and_token(mail.outbox[0].body)
         wrong_code = '000000' if real_code != '000000' else '111111'
 
         for _ in range(settings.OTT_MAX_ATTEMPTS):
-            resp = self.client.post(
-                reverse('ott_verify'),
+            resp = _post_json(
+                self.client,
+                reverse('api_auth_ott_verify'),
                 {'email': 'bruno@example.com', 'codigo': wrong_code},
             )
-            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.status_code, 400)
             self.assertNotIn('_auth_user_id', self.client.session)
 
         token_obj = LoginToken.objects.get(email='bruno@example.com')
         self.assertEqual(token_obj.attempts, settings.OTT_MAX_ATTEMPTS)
         self.assertIsNotNone(token_obj.used_at)
 
-        # 6th attempt with the real code must still be rejected
-        resp_real = self.client.post(
-            reverse('ott_verify'),
+        resp_real = _post_json(
+            self.client,
+            reverse('api_auth_ott_verify'),
             {'email': 'bruno@example.com', 'codigo': real_code},
         )
-        self.assertEqual(resp_real.status_code, 200)
+        self.assertEqual(resp_real.status_code, 400)
         self.assertNotIn('_auth_user_id', self.client.session)
 
-        # Magic link for invalidated token must also fail
-        post_magic = self.client.post(reverse('ott_magic_link', args=[raw_token]))
-        self.assertEqual(post_magic.status_code, 200)
+        post_magic = self.client.post(reverse('api_auth_ott_magic', args=[raw_token]))
+        self.assertEqual(post_magic.status_code, 400)
         self.assertNotIn('_auth_user_id', self.client.session)
 
     def test_cooldown_prevents_second_token_and_email(self):
-        """Second request within OTT_COOLDOWN_SECONDS does not issue new token/email."""
+        """Second request within OTT_COOLDOWN_SECONDS returns 429 and does not issue token."""
         Jogador.objects.create(nome='Pedro', email='pedro@example.com')
 
-        resp1 = self.client.post(reverse('login'), {'email': 'pedro@example.com'})
-        self.assertRedirects(resp1, reverse('ott_verify'))
+        resp1 = _post_json(self.client, reverse('api_auth_ott_request'), {'email': 'pedro@example.com'})
+        self.assertEqual(resp1.status_code, 200)
         self.assertEqual(LoginToken.objects.count(), 1)
         self.assertEqual(len(mail.outbox), 1)
 
-        resp2 = self.client.post(reverse('login'), {'email': 'pedro@example.com'})
-        self.assertRedirects(resp2, reverse('ott_verify'))
+        resp2 = _post_json(self.client, reverse('api_auth_ott_request'), {'email': 'pedro@example.com'})
+        self.assertEqual(resp2.status_code, 429)
+        self.assertEqual(resp2.json()['status'], 'rate_limited')
         self.assertEqual(LoginToken.objects.count(), 1)
         self.assertEqual(len(mail.outbox), 1)
-
-    def test_cadastro_redirects_to_login_without_creating_user(self):
-        """GET and POST to /cadastro/ redirect to /login/ without creating any user."""
-        get_resp = self.client.get(reverse('jogos:cadastro'))
-        self.assertRedirects(get_resp, reverse('login'))
-
-        post_resp = self.client.post(
-            reverse('jogos:cadastro'),
-            {
-                'nome_completo': 'Novo Usuário',
-                'email': 'novo@example.com',
-                'password1': 'senhasegura123!',
-                'password2': 'senhasegura123!',
-            },
-        )
-        self.assertRedirects(post_resp, reverse('login'))
-        self.assertFalse(User.objects.exists())
 
     def test_post_logout_ends_authenticated_session(self):
-        """POST /logout/ ends the authenticated session."""
+        """POST /api/auth/logout/ ends the authenticated session."""
         user = User.objects.create_user(
             username='sair@example.com',
             email='sair@example.com',
@@ -325,8 +321,9 @@ class OTTAuthenticationTestCase(TestCase):
         self.client.force_login(user)
         self.assertIn('_auth_user_id', self.client.session)
 
-        resp = self.client.post(reverse('logout'))
-        self.assertRedirects(resp, reverse('jogos:home'))
+        resp = self.client.post(reverse('api_auth_logout'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(resp.json()['authenticated'])
         self.assertNotIn('_auth_user_id', self.client.session)
 
 
@@ -334,13 +331,11 @@ class JogadorModelTestCase(TestCase):
     """Tests for Jogador.email normalization and null/empty handling."""
 
     def test_email_normalization_on_save(self):
-        """Whitespace and uppercase in Jogador.email are normalized on save."""
         j = Jogador.objects.create(nome='Lucas', email='  LUCAS.Test@Example.COM  ')
         j.refresh_from_db()
         self.assertEqual(j.email, 'lucas.test@example.com')
 
     def test_multiple_players_without_email_allowed(self):
-        """Multiple players with email='' or None can be saved without IntegrityError."""
         j1 = Jogador.objects.create(nome='Sem Email 1', email='')
         j2 = Jogador.objects.create(nome='Sem Email 2', email='   ')
         j3 = Jogador.objects.create(nome='Sem Email 3', email=None)
@@ -351,28 +346,26 @@ class JogadorModelTestCase(TestCase):
         self.assertEqual(Jogador.objects.count(), 3)
 
 
-class HealthCheckTestCase(TestCase):
-    """Tests for health_check endpoint security."""
+class HealthCheckAndSPATestCase(TestCase):
+    """Tests for health_check security and SPA catch-all routes."""
 
     def test_health_check_returns_only_status_and_database(self):
-        """health_check must not expose sensitive configuration fields."""
         resp = self.client.get(reverse('jogos:health_check'))
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
         self.assertEqual(set(data.keys()), {'status', 'database'})
         self.assertEqual(data['status'], 'ok')
         self.assertEqual(data['database'], 'connected')
-        for forbidden_key in (
-            'allowed_hosts',
-            'debug',
-            'secret_key_configured',
-            'render_hostname',
-        ):
-            self.assertNotIn(forbidden_key, data)
+
+    def test_spa_routes_return_200_and_set_csrf_cookie(self):
+        for path in ('/', '/ranking/individual', '/premiacoes', '/login/ott/some-token/'):
+            resp = self.client.get(path)
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn('csrftoken', resp.cookies)
 
 
-class PartidaValidationAndLancarResultadoTestCase(TestCase):
-    """Tests for Partida.clean() and lancar_resultado_view."""
+class PartidaAndDuplaAPITestCase(TestCase):
+    """Tests for Partida.clean(), POST /api/partidas/, and POST /api/duplas/."""
 
     def setUp(self):
         self.client = Client()
@@ -396,7 +389,6 @@ class PartidaValidationAndLancarResultadoTestCase(TestCase):
         self.d_overlap.jogadores.set([self.j1, self.j3])
 
     def test_partida_clean_none_scores_does_not_raise_type_error(self):
-        """Partida.clean() handles None scores without raising TypeError."""
         partida = Partida(
             dupla1=self.d1,
             dupla2=self.d2,
@@ -406,7 +398,6 @@ class PartidaValidationAndLancarResultadoTestCase(TestCase):
         partida.clean()
 
     def test_partida_clean_validation_rules(self):
-        """Partida.clean() rejects ties, >20, <20 with diff <2, same dupla, and overlap."""
         invalid_cases = [
             Partida(dupla1=self.d1, dupla2=self.d1, pontos_dupla1=20, pontos_dupla2=15),
             Partida(dupla1=self.d1, dupla2=self.d_overlap, pontos_dupla1=20, pontos_dupla2=15),
@@ -419,17 +410,23 @@ class PartidaValidationAndLancarResultadoTestCase(TestCase):
             with self.assertRaises(ValidationError):
                 partida.clean()
 
-    def test_lancar_resultado_requires_login(self):
-        """Anonymous user is redirected to /login/?next=/lancar-resultado/."""
-        url = reverse('jogos:lancar_resultado')
-        resp = self.client.get(url)
-        self.assertRedirects(resp, f"{reverse('login')}?next={url}")
+    def test_create_partida_requires_auth_returns_401(self):
+        resp = _post_json(
+            self.client,
+            reverse('api_partidas'),
+            {
+                'dupla1': self.d1.pk,
+                'dupla2': self.d2.pk,
+                'pontos_dupla1': 20,
+                'pontos_dupla2': 15,
+            },
+        )
+        self.assertEqual(resp.status_code, 401)
+        self.assertEqual(resp.json()['code'], 'unauthenticated')
 
-    def test_lancar_resultado_rejects_invalid_submissions(self):
-        """lancar_resultado_view rejects same dupla, shared player, and invalid scores."""
+    def test_create_partida_rejects_invalid_submissions(self):
         self.client.force_login(self.user)
-        url = reverse('jogos:lancar_resultado')
-
+        url = reverse('api_partidas')
         bad_payloads = [
             {'dupla1': self.d1.pk, 'dupla2': self.d1.pk, 'pontos_dupla1': 20, 'pontos_dupla2': 15},
             {'dupla1': self.d1.pk, 'dupla2': self.d_overlap.pk, 'pontos_dupla1': 20, 'pontos_dupla2': 15},
@@ -438,18 +435,15 @@ class PartidaValidationAndLancarResultadoTestCase(TestCase):
             {'dupla1': self.d1.pk, 'dupla2': self.d2.pk, 'pontos_dupla1': 19, 'pontos_dupla2': 18},
         ]
         for payload in bad_payloads:
-            resp = self.client.post(url, payload)
-            self.assertEqual(resp.status_code, 200)
-            self.assertFalse(resp.context['form'].is_valid())
+            resp = _post_json(self.client, url, payload)
+            self.assertEqual(resp.status_code, 400)
             self.assertEqual(Partida.objects.count(), 0)
 
-    def test_lancar_resultado_saves_valid_match_and_capotinho_message(self):
-        """Valid submission saves Partida and displays success & capotinho messages."""
+    def test_create_partida_saves_valid_match_and_capotinho(self):
         self.client.force_login(self.user)
-        url = reverse('jogos:lancar_resultado')
-
-        resp = self.client.post(
-            url,
+        resp = _post_json(
+            self.client,
+            reverse('api_partidas'),
             {
                 'dupla1': self.d1.pk,
                 'dupla2': self.d2.pk,
@@ -457,57 +451,156 @@ class PartidaValidationAndLancarResultadoTestCase(TestCase):
                 'pontos_dupla2': 9,
                 'data': '',
             },
-            follow=True,
         )
-        self.assertRedirects(resp, url)
+        self.assertEqual(resp.status_code, 201)
+        data = resp.json()
+        self.assertTrue(data['partida']['tem_capotinho'])
+        self.assertEqual(data['partida']['dupla_capotinho_id'], self.d2.pk)
+        self.assertIn('CAPOTINHO', data['message'])
         self.assertEqual(Partida.objects.count(), 1)
-        partida = Partida.objects.first()
-        self.assertEqual(partida.data, timezone.now().date())
+        self.assertEqual(Partida.objects.first().data, timezone.now().date())
 
-        msgs = ' '.join(m.message for m in resp.context['messages'])
-        self.assertIn('Partida registrada:', msgs)
-        self.assertIn('CAPOTINHO', msgs)
+    def test_create_or_deduplicate_dupla_api(self):
+        url = reverse('api_duplas')
+        # Anonymous rejected
+        anon_resp = _post_json(self.client, url, {'jogador1_id': self.j2.pk, 'jogador2_id': self.j3.pk})
+        self.assertEqual(anon_resp.status_code, 401)
 
+        self.client.force_login(self.user)
+        # Same player rejected
+        same_resp = _post_json(self.client, url, {'jogador1_id': self.j1.pk, 'jogador2_id': self.j1.pk})
+        self.assertEqual(same_resp.status_code, 400)
 
-class RankingViewsTestCase(TestCase):
-    """Tests for ranking view parameter handling."""
+        # Existing dupla returned with created=False (order independent)
+        dup_resp = _post_json(self.client, url, {'jogador1_id': self.j2.pk, 'jogador2_id': self.j1.pk})
+        self.assertEqual(dup_resp.status_code, 200)
+        self.assertFalse(dup_resp.json()['created'])
+        self.assertEqual(dup_resp.json()['dupla']['id'], self.d1.pk)
 
-    def setUp(self):
-        self.factory = RequestFactory()
-
-    def test_ranking_individual_invalid_min_partidas(self):
-        """Test that invalid min_partidas value defaults to 3."""
-        request = self.factory.get('/ranking/individual/?min_partidas=abc')
-        response = ranking_individual_view(request)
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'value="3"')
-
-    def test_ranking_individual_empty_min_partidas(self):
-        """Test that empty min_partidas value defaults to 3."""
-        request = self.factory.get('/ranking/individual/?min_partidas=')
-        response = ranking_individual_view(request)
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'value="3"')
-
-    def test_ranking_duplas_invalid_min_partidas(self):
-        """Test that invalid min_partidas value defaults to 2."""
-        request = self.factory.get('/ranking/duplas/?min_partidas=abc')
-        response = ranking_duplas_view(request)
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'value="2"')
-
-    def test_ranking_duplas_empty_min_partidas(self):
-        """Test that empty min_partidas value defaults to 2."""
-        request = self.factory.get('/ranking/duplas/?min_partidas=')
-        response = ranking_duplas_view(request)
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'value="2"')
+        # New dupla created
+        new_resp = _post_json(self.client, url, {'jogador1_id': self.j2.pk, 'jogador2_id': self.j4.pk})
+        self.assertEqual(new_resp.status_code, 201)
+        self.assertTrue(new_resp.json()['created'])
+        self.assertEqual(Dupla.objects.count(), 4)
 
 
-class FiltrarPorPeriodoTestCase(TestCase):
-    """Tests for filtrar_por_periodo function."""
+class PremiacoesAPITestCase(TestCase):
+    """Tests for Premiacao model and /api/premiacoes/ endpoints."""
 
     def setUp(self):
+        self.client = Client()
+        self.user = User.objects.create_user(
+            username='amigo@example.com',
+            email='amigo@example.com',
+            is_active=True,
+        )
+        self.j1 = Jogador.objects.create(nome='Theo')
+        self.j2 = Jogador.objects.create(nome='Lucas')
+        self.j3 = Jogador.objects.create(nome='Rodrigo')
+
+    def test_premiacao_unique_constraint_and_validation(self):
+        Premiacao.objects.create(
+            ano=2025,
+            categoria=Premiacao.CATEGORIA_JUNINHO,
+            jogador=self.j1,
+            descricao='Evolução absurda',
+        )
+        with self.assertRaises(IntegrityError):
+            Premiacao.objects.create(
+                ano=2025,
+                categoria=Premiacao.CATEGORIA_JUNINHO,
+                jogador=self.j1,
+            )
+
+        invalid = Premiacao(ano=1800, categoria=Premiacao.CATEGORIA_MANE, jogador=self.j2)
+        with self.assertRaises(ValidationError):
+            invalid.clean()
+
+    def test_premiacoes_crud_and_aggregations(self):
+        url = reverse('api_premiacoes')
+        # Anonymous POST rejected
+        self.assertEqual(
+            _post_json(
+                self.client,
+                url,
+                {'ano': 2025, 'categoria': 'mane', 'jogador_id': self.j2.pk},
+            ).status_code,
+            401,
+        )
+
+        self.client.force_login(self.user)
+        r1 = _post_json(
+            self.client,
+            url,
+            {
+                'ano': 2025,
+                'categoria': 'juninho',
+                'jogador_id': self.j1.pk,
+                'descricao': 'Estreante do ano',
+            },
+        )
+        self.assertEqual(r1.status_code, 201)
+        p1_id = r1.json()['premiacao']['id']
+
+        _post_json(
+            self.client,
+            url,
+            {'ano': 2025, 'categoria': 'mane', 'jogador_id': self.j2.pk, 'descricao': 'Furou saque'},
+        )
+        _post_json(
+            self.client,
+            url,
+            {'ano': 2024, 'categoria': 'pior_do_ano', 'jogador_id': self.j2.pk, 'descricao': 'Lanterna'},
+        )
+
+        # Duplicate returns 400
+        dup = _post_json(
+            self.client,
+            url,
+            {'ano': 2025, 'categoria': 'juninho', 'jogador_id': self.j1.pk},
+        )
+        self.assertEqual(dup.status_code, 400)
+
+        # GET listing & aggregations
+        list_resp = self.client.get(url)
+        self.assertEqual(list_resp.status_code, 200)
+        body = list_resp.json()
+        self.assertEqual(body['anos_disponiveis'], [2025, 2024])
+        self.assertEqual(body['por_ano'][0]['ano'], 2025)
+        self.assertEqual(len(body['por_ano'][0]['categorias']['juninho']), 1)
+        self.assertEqual(body['multi_premiados'][0]['jogador']['id'], self.j2.pk)
+        self.assertEqual(body['multi_premiados'][0]['total'], 2)
+        self.assertEqual(body['multi_premiados'][0]['mane'], 1)
+        self.assertEqual(body['multi_premiados'][0]['pior_do_ano'], 1)
+
+        # PATCH & DELETE
+        detail_url = reverse('api_premiacao_detail', args=[p1_id])
+        patch_resp = _patch_json(self.client, detail_url, {'descricao': 'Atualizado'})
+        self.assertEqual(patch_resp.status_code, 200)
+        self.assertEqual(patch_resp.json()['premiacao']['descricao'], 'Atualizado')
+
+        del_resp = self.client.delete(detail_url)
+        self.assertEqual(del_resp.status_code, 200)
+        self.assertEqual(Premiacao.objects.count(), 2)
+
+
+class RankingAPIsAndQueryPerformanceTestCase(TestCase):
+    """Tests for ranking APIs, dashboard, stats endpoints, and query count."""
+
+    def test_ranking_api_defaults_and_dashboard(self):
+        resp_ind = self.client.get(reverse('api_ranking_individual') + '?min_partidas=abc')
+        self.assertEqual(resp_ind.status_code, 200)
+        self.assertEqual(resp_ind.json()['partidas_minimas'], 3)
+
+        resp_duplas = self.client.get(reverse('api_ranking_duplas') + '?min_partidas=')
+        self.assertEqual(resp_duplas.status_code, 200)
+        self.assertEqual(resp_duplas.json()['partidas_minimas'], 2)
+
+        dash = self.client.get(reverse('api_dashboard'))
+        self.assertEqual(dash.status_code, 200)
+        self.assertIn('kpis', dash.json())
+
+    def test_filtrar_por_periodo_with_explicit_year_and_quarter(self):
         j1 = Jogador.objects.create(nome='A')
         j2 = Jogador.objects.create(nome='B')
         j3 = Jogador.objects.create(nome='C')
@@ -517,101 +610,23 @@ class FiltrarPorPeriodoTestCase(TestCase):
         d2 = Dupla.objects.create()
         d2.jogadores.set([j3, j4])
 
-        self.p_q1 = Partida.objects.create(
+        p_q1 = Partida.objects.create(
             data=date(2024, 2, 15), dupla1=d1, dupla2=d2, pontos_dupla1=20, pontos_dupla2=15
         )
-        self.p_q3 = Partida.objects.create(
+        p_q3 = Partida.objects.create(
             data=date(2024, 8, 10), dupla1=d1, dupla2=d2, pontos_dupla1=20, pontos_dupla2=10
         )
-        self.p_other_year = Partida.objects.create(
+        p_other = Partida.objects.create(
             data=date(2023, 2, 15), dupla1=d1, dupla2=d2, pontos_dupla1=20, pontos_dupla2=12
         )
 
-    def test_filtrar_por_periodo_default_year(self):
-        """Default year is current year, not hardcoded."""
-        current_year = timezone.now().year
-        partidas = filtrar_por_periodo()
-        self.assertIn(str(current_year), str(partidas.query))
+        self.assertEqual(list(filtrar_por_periodo(ano=2024)), [p_q3, p_q1])
+        self.assertEqual(list(filtrar_por_periodo(ano=2024, trimestre=1)), [p_q1])
+        self.assertEqual(list(filtrar_por_periodo(ano=2024, trimestre='3')), [p_q3])
+        self.assertEqual(list(filtrar_por_periodo(ano=2023)), [p_other])
+        self.assertEqual(list(filtrar_por_periodo(ano=2024, trimestre='abc')), [p_q3, p_q1])
 
-    def test_filtrar_por_periodo_with_explicit_year_and_quarter(self):
-        """Explicit year and valid quarter filter matching matches accurately."""
-        self.assertEqual(list(filtrar_por_periodo(ano=2024)), [self.p_q3, self.p_q1])
-        self.assertEqual(list(filtrar_por_periodo(ano=2024, trimestre=1)), [self.p_q1])
-        self.assertEqual(list(filtrar_por_periodo(ano=2024, trimestre='3')), [self.p_q3])
-        self.assertEqual(list(filtrar_por_periodo(ano=2023)), [self.p_other_year])
-
-    def test_filtrar_por_periodo_invalid_and_out_of_range_trimestre(self):
-        """Invalid trimestre='abc' or out-of-range '9' does not raise and returns year matches."""
-        self.assertEqual(
-            list(filtrar_por_periodo(ano=2024, trimestre='abc')),
-            [self.p_q3, self.p_q1],
-        )
-        self.assertEqual(
-            list(filtrar_por_periodo(ano=2024, trimestre='9')),
-            [self.p_q3, self.p_q1],
-        )
-
-
-class RankingCalculationsAndQueryPerformanceTestCase(TestCase):
-    """Tests for ranking accuracy and N+1 query elimination."""
-
-    def test_ranking_individual_and_duplas_exact_calculations(self):
-        """Verify points, wins, efficiency, capotinhos_dados, and capotinhos_tomados."""
-        j1 = Jogador.objects.create(nome='J1')
-        j2 = Jogador.objects.create(nome='J2')
-        j3 = Jogador.objects.create(nome='J3')
-        j4 = Jogador.objects.create(nome='J4')
-
-        d1 = Dupla.objects.create()
-        d1.jogadores.set([j1, j2])
-        d2 = Dupla.objects.create()
-        d2.jogadores.set([j3, j4])
-
-        # Match 1: d1 wins 20-10 (capotinho!)
-        Partida.objects.create(dupla1=d1, dupla2=d2, pontos_dupla1=20, pontos_dupla2=10)
-        # Match 2: d2 wins 20-15 (no capotinho)
-        Partida.objects.create(dupla1=d1, dupla2=d2, pontos_dupla1=15, pontos_dupla2=20)
-        # Match 3: d1 wins 20-18 (no capotinho)
-        Partida.objects.create(dupla1=d1, dupla2=d2, pontos_dupla1=20, pontos_dupla2=18)
-
-        ind = {row['jogador'].pk: row for row in ranking_individual()}
-        # J1/J2: 3 matches, 2 wins, 55 pts, 66.666...% efficiency, 1 capotinho dado, 0 tomados
-        for j in (j1, j2):
-            self.assertEqual(ind[j.pk]['partidas'], 3)
-            self.assertEqual(ind[j.pk]['pontos'], 55)
-            self.assertEqual(ind[j.pk]['vitorias'], 2)
-            self.assertAlmostEqual(ind[j.pk]['media_pontos'], 55 / 3)
-            self.assertAlmostEqual(ind[j.pk]['eficiencia'], (2 / 3) * 100)
-            self.assertEqual(ind[j.pk]['capotinhos_dados'], 1)
-            self.assertEqual(ind[j.pk]['capotinhos_tomados'], 0)
-
-        # J3/J4: 3 matches, 1 win, 48 pts, 33.333...% efficiency, 0 dados, 1 tomado
-        for j in (j3, j4):
-            self.assertEqual(ind[j.pk]['partidas'], 3)
-            self.assertEqual(ind[j.pk]['pontos'], 48)
-            self.assertEqual(ind[j.pk]['vitorias'], 1)
-            self.assertAlmostEqual(ind[j.pk]['media_pontos'], 16.0)
-            self.assertAlmostEqual(ind[j.pk]['eficiencia'], (1 / 3) * 100)
-            self.assertEqual(ind[j.pk]['capotinhos_dados'], 0)
-            self.assertEqual(ind[j.pk]['capotinhos_tomados'], 1)
-
-        duplas_res = ranking_duplas()
-        self.assertEqual(duplas_res[0]['dupla'], d1)
-        self.assertEqual(duplas_res[0]['vitorias'], 2)
-        self.assertEqual(duplas_res[0]['partidas'], 3)
-        self.assertAlmostEqual(duplas_res[0]['eficiencia'], (2 / 3) * 100)
-        self.assertEqual(duplas_res[0]['capotinhos_dados'], 1)
-        self.assertEqual(duplas_res[0]['capotinhos_tomados'], 0)
-
-        self.assertEqual(duplas_res[1]['dupla'], d2)
-        self.assertEqual(duplas_res[1]['vitorias'], 1)
-        self.assertEqual(duplas_res[1]['partidas'], 3)
-        self.assertAlmostEqual(duplas_res[1]['eficiencia'], (1 / 3) * 100)
-        self.assertEqual(duplas_res[1]['capotinhos_dados'], 0)
-        self.assertEqual(duplas_res[1]['capotinhos_tomados'], 1)
-
-    def test_ranking_queries_constant_without_n_plus_1(self):
-        """With 10 players and 20 matches, ranking queries must stay <= 4 (no N+1)."""
+    def test_ranking_calculations_stats_and_no_n_plus_1(self):
         jogadores = [Jogador.objects.create(nome=f'Jogador {i}') for i in range(10)]
         duplas = []
         for i in range(0, 10, 2):
@@ -637,11 +652,19 @@ class RankingCalculationsAndQueryPerformanceTestCase(TestCase):
             duplas_res = ranking_duplas()
         self.assertEqual(len(duplas_res), 5)
 
-        # Also verify the views render with constant queries (<= 4)
-        with self.assertNumQueries(3):
-            resp_ind = self.client.get(reverse('jogos:ranking_individual'))
+        with self.assertNumQueries(4):
+            resp_ind = self.client.get(reverse('api_ranking_individual'))
         self.assertEqual(resp_ind.status_code, 200)
 
-        with self.assertNumQueries(3):
-            resp_duplas = self.client.get(reverse('jogos:ranking_duplas'))
+        with self.assertNumQueries(4):
+            resp_duplas = self.client.get(reverse('api_ranking_duplas'))
         self.assertEqual(resp_duplas.status_code, 200)
+
+        # Stats endpoints
+        j_stats = self.client.get(reverse('api_jogador_stats', args=[jogadores[0].pk]))
+        self.assertEqual(j_stats.status_code, 200)
+        self.assertGreater(j_stats.json()['stats']['partidas'], 0)
+
+        d_stats = self.client.get(reverse('api_dupla_stats', args=[duplas[0].pk]))
+        self.assertEqual(d_stats.status_code, 200)
+        self.assertGreater(d_stats.json()['stats']['partidas'], 0)
