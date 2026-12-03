@@ -1,0 +1,184 @@
+:root {
+  color-scheme: light;
+
+  /* Apple System Grouped Backgrounds (Light) */
+  --bg-primary: #ffffff;
+  --bg-grouped-primary: #f2f2f7;
+  --bg-grouped-secondary: #ffffff;
+  --bg-grouped-tertiary: #f2f2f7;
+  --bg-elevated: #ffffff;
+  --bg-sidebar: rgba(242, 242, 247, 0.78);
+  --bg-chrome: rgba(249, 249, 251, 0.8);
+
+  /* Labels (Light) */
+  --label-primary: #000000;
+  --label-secondary: rgba(60, 60, 67, 0.68);
+  --label-tertiary: rgba(60, 60, 67, 0.42);
+  --label-quaternary: rgba(60, 60, 67, 0.22);
+
+  /* Fills (Light) */
+  --fill-primary: rgba(120, 120, 128, 0.2);
+  --fill-secondary: rgba(120, 120, 128, 0.16);
+  --fill-tertiary: rgba(118, 118, 128, 0.12);
+  --fill-quaternary: rgba(116, 116, 128, 0.08);
+
+  /* Separators & Hairlines */
+  --separator: rgba(60, 60, 67, 0.22);
+  --separator-opaque: #c6c6c8;
+  --hairline: 0.5px;
+
+  /* Apple System Colors (Light) */
+  --apple-blue: #007aff;
+  --apple-blue-soft: rgba(0, 122, 255, 0.12);
+  --apple-green: #34c759;
+  --apple-green-text: #1f8a3c;
+  --apple-green-soft: rgba(52, 199, 89, 0.14);
+  --apple-orange: #ff9500;
+  --apple-orange-text: #c26500;
+  --apple-orange-soft: rgba(255, 149, 0, 0.14);
+  --apple-red: #ff3b30;
+  --apple-red-text: #d7261c;
+  --apple-red-soft: rgba(255, 59, 48, 0.12);
+  --apple-yellow: #ffcc00;
+  --apple-yellow-text: #9e7400;
+  --apple-yellow-soft: rgba(255, 204, 0, 0.18);
+  --apple-teal: #30b0c7;
+  --apple-teal-text: #0f768a;
+  --apple-teal-soft: rgba(48, 176, 199, 0.14);
+  --apple-indigo: #5856d6;
+  --apple-indigo-soft: rgba(88, 86, 214, 0.12);
+  --apple-purple: #af52de;
+  --apple-pink: #ff2d55;
+
+  /* Vibrancy & Specular */
+  --glass-border: rgba(255, 255, 255, 0.65);
+  --glass-inner-border: rgba(0, 0, 0, 0.06);
+  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.04), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  --shadow-elevated: 0 12px 32px rgba(0, 0, 0, 0.1), 0 2px 8px rgba(0, 0, 0, 0.05);
+  --shadow-floating: 0 10px 30px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+  --segmented-thumb-bg: #ffffff;
+  --segmented-thumb-shadow: 0 3px 8px rgba(0, 0, 0, 0.12), 0 1px 1px rgba(0, 0, 0, 0.04);
+
+  /* Radii & Spacing */
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 26px;
+  --radius-pill: 9999px;
+
+  --sidebar-width: 260px;
+  --tabbar-height: 64px;
+  --content-max-width: 1080px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+
+    --bg-primary: #000000;
+    --bg-grouped-primary: #000000;
+    --bg-grouped-secondary: #1c1c1e;
+    --bg-grouped-tertiary: #2c2c2e;
+    --bg-elevated: #2c2c2e;
+    --bg-sidebar: rgba(28, 28, 30, 0.78);
+    --bg-chrome: rgba(28, 28, 30, 0.8);
+
+    --label-primary: #ffffff;
+    --label-secondary: rgba(235, 235, 245, 0.65);
+    --label-tertiary: rgba(235, 235, 245, 0.36);
+    --label-quaternary: rgba(235, 235, 245, 0.2);
+
+    --fill-primary: rgba(120, 120, 128, 0.36);
+    --fill-secondary: rgba(120, 120, 128, 0.32);
+    --fill-tertiary: rgba(118, 118, 128, 0.24);
+    --fill-quaternary: rgba(118, 118, 128, 0.18);
+
+    --separator: rgba(84, 84, 88, 0.65);
+    --separator-opaque: #38383a;
+
+    --apple-blue: #0a84ff;
+    --apple-blue-soft: rgba(10, 132, 255, 0.2);
+    --apple-green: #30d158;
+    --apple-green-text: #30d158;
+    --apple-green-soft: rgba(48, 209, 88, 0.2);
+    --apple-orange: #ff9f0a;
+    --apple-orange-text: #ff9f0a;
+    --apple-orange-soft: rgba(255, 159, 10, 0.2);
+    --apple-red: #ff453a;
+    --apple-red-text: #ff6961;
+    --apple-red-soft: rgba(255, 69, 58, 0.2);
+    --apple-yellow: #ffd60a;
+    --apple-yellow-text: #ffd60a;
+    --apple-yellow-soft: rgba(255, 214, 10, 0.2);
+    --apple-teal: #40c8e0;
+    --apple-teal-text: #5ac8fa;
+    --apple-teal-soft: rgba(64, 200, 224, 0.2);
+    --apple-indigo: #5e5ce6;
+    --apple-indigo-soft: rgba(94, 92, 230, 0.22);
+    --apple-purple: #bf5af2;
+    --apple-pink: #ff375f;
+
+    --glass-border: rgba(255, 255, 255, 0.14);
+    --glass-inner-border: rgba(255, 255, 255, 0.08);
+    --shadow-card: 0 2px 12px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+    --shadow-elevated: 0 18px 40px rgba(0, 0, 0, 0.6), 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+    --shadow-floating: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+    --segmented-thumb-bg: #636366;
+    --segmented-thumb-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg-primary: #000000;
+  --bg-grouped-primary: #000000;
+  --bg-grouped-secondary: #1c1c1e;
+  --bg-grouped-tertiary: #2c2c2e;
+  --bg-elevated: #2c2c2e;
+  --bg-sidebar: rgba(28, 28, 30, 0.78);
+  --bg-chrome: rgba(28, 28, 30, 0.8);
+
+  --label-primary: #ffffff;
+  --label-secondary: rgba(235, 235, 245, 0.65);
+  --label-tertiary: rgba(235, 235, 245, 0.36);
+  --label-quaternary: rgba(235, 235, 245, 0.2);
+
+  --fill-primary: rgba(120, 120, 128, 0.36);
+  --fill-secondary: rgba(120, 120, 128, 0.32);
+  --fill-tertiary: rgba(118, 118, 128, 0.24);
+  --fill-quaternary: rgba(118, 118, 128, 0.18);
+
+  --separator: rgba(84, 84, 88, 0.65);
+  --separator-opaque: #38383a;
+
+  --apple-blue: #0a84ff;
+  --apple-blue-soft: rgba(10, 132, 255, 0.2);
+  --apple-green: #30d158;
+  --apple-green-text: #30d158;
+  --apple-green-soft: rgba(48, 209, 88, 0.2);
+  --apple-orange: #ff9f0a;
+  --apple-orange-text: #ff9f0a;
+  --apple-orange-soft: rgba(255, 159, 10, 0.2);
+  --apple-red: #ff453a;
+  --apple-red-text: #ff6961;
+  --apple-red-soft: rgba(255, 69, 58, 0.2);
+  --apple-yellow: #ffd60a;
+  --apple-yellow-text: #ffd60a;
+  --apple-yellow-soft: rgba(255, 214, 10, 0.2);
+  --apple-teal: #40c8e0;
+  --apple-teal-text: #5ac8fa;
+  --apple-teal-soft: rgba(64, 200, 224, 0.2);
+  --apple-indigo: #5e5ce6;
+  --apple-indigo-soft: rgba(94, 92, 230, 0.22);
+  --apple-purple: #bf5af2;
+  --apple-pink: #ff375f;
+
+  --glass-border: rgba(255, 255, 255, 0.14);
+  --glass-inner-border: rgba(255, 255, 255, 0.08);
+  --shadow-card: 0 2px 12px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+  --shadow-elevated: 0 18px 40px rgba(0, 0, 0, 0.6), 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+  --shadow-floating: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+  --segmented-thumb-bg: #636366;
+  --segmented-thumb-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}

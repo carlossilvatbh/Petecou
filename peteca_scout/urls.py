@@ -1,31 +1,22 @@
-"""
-URL configuration for peteca_scout project.
-
-The `urlpatterns` list routes URLs to views. For more information please see:
-    https://docs.djangoproject.com/en/4.2/topics/http/urls/
-Examples:
-Function views
-    1. Add an import:  from my_app import views
-    2. Add a URL to urlpatterns:  path('', views.home, name='home')
-Class-based views
-    1. Add an import:  from other_app.views import Home
-    2. Add a URL to urlpatterns:  path('', Home.as_view(), name='home')
-Including another URLconf
-    1. Import the include() function: from django.urls import include, path
-    2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
-"""
+"""URL configuration for peteca_scout project."""
 from django.contrib import admin
-from django.urls import path, include
-from django.contrib.auth import views as auth_views
+from django.urls import include, path, re_path
+
 from jogos import views as jogos_views
 
 urlpatterns = [
     path('admin/', admin.site.urls),
-    path('login/', jogos_views.ott_login_request_view, name='login'),
-    path('login/verificar/', jogos_views.ott_login_verify_view,
-         name='ott_verify'),
-    path('login/ott/<str:token>/', jogos_views.ott_magic_link_view,
-         name='ott_magic_link'),
-    path('logout/', auth_views.LogoutView.as_view(), name='logout'),
+    path('api/', include('jogos.api_urls')),
+    path('health/', jogos_views.health_check, name='health_check'),
+    path(
+        'login/ott/<str:token>/',
+        jogos_views.spa_index_view,
+        name='ott_magic_link',
+    ),
     path('', include('jogos.urls')),
+    re_path(
+        r'^(?!api/|admin/|static/|health/).*$',
+        jogos_views.spa_index_view,
+        name='spa_catchall',
+    ),
 ]

@@ -168,3 +168,59 @@ class LoginToken(models.Model):
             and not self.is_expired()
             and self.attempts < max_attempts
         )
+
+
+class Premiacao(models.Model):
+    """Premiação anual histórica com categorias tradicionais da turma."""
+
+    CATEGORIA_JUNINHO = 'juninho'
+    CATEGORIA_MANE = 'mane'
+    CATEGORIA_PIOR_DO_ANO = 'pior_do_ano'
+
+    CATEGORIA_CHOICES = [
+        (CATEGORIA_JUNINHO, 'Juninho'),
+        (CATEGORIA_MANE, 'Mané'),
+        (CATEGORIA_PIOR_DO_ANO, 'Pior do Ano'),
+    ]
+
+    ano = models.PositiveIntegerField(db_index=True)
+    categoria = models.CharField(
+        max_length=20,
+        choices=CATEGORIA_CHOICES,
+        db_index=True,
+    )
+    jogador = models.ForeignKey(
+        Jogador,
+        on_delete=models.CASCADE,
+        related_name='premiacoes',
+    )
+    descricao = models.TextField(
+        blank=True,
+        default='',
+        help_text='Motivo, história ou resenha da premiação.',
+    )
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Premiação'
+        verbose_name_plural = 'Premiações'
+        ordering = ['-ano', 'categoria', 'jogador__nome']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['ano', 'categoria', 'jogador'],
+                name='unique_premiacao_ano_categoria_jogador',
+            )
+        ]
+
+    def clean(self):
+        """Valida o intervalo de ano e normaliza a descrição."""
+        if self.ano is not None and (self.ano < 1900 or self.ano > 2100):
+            raise ValidationError({'ano': 'Informe um ano válido entre 1900 e 2100.'})
+        self.descricao = (self.descricao or '').strip()
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.ano} - {self.get_categoria_display()}: {self.jogador}"

@@ -1,7 +1,7 @@
 from django.core.management.base import BaseCommand
 from datetime import date, timedelta
 import random
-from jogos.models import Jogador, Dupla, Partida
+from jogos.models import Jogador, Dupla, Partida, Premiacao
 
 
 class Command(BaseCommand):
@@ -40,13 +40,23 @@ class Command(BaseCommand):
             self.stdout.write(f'  Criada dupla: {dupla}')
             duplas.append(dupla)
 
+        duplas_validas = [
+            (d1, d2)
+            for d1, d2 in itertools.combinations(duplas, 2)
+            if not set(d1.jogadores.values_list('id', flat=True)).intersection(
+                d2.jogadores.values_list('id', flat=True)
+            )
+        ]
+
         # Criar partidas dos últimos 6 meses
         self.stdout.write('Criando partidas...')
         inicio = date.today() - timedelta(days=180)
         
         for i in range(50):  # Criar 50 partidas
+            if not duplas_validas:
+                break
             data_partida = inicio + timedelta(days=random.randint(0, 180))
-            dupla1, dupla2 = random.sample(duplas, 2)
+            dupla1, dupla2 = random.choice(duplas_validas)
             
             # Gerar pontuações seguindo as novas regras (máximo 20)
             # 70% das partidas terminam em 20 pontos
@@ -96,11 +106,50 @@ class Command(BaseCommand):
                     f'{pontos_dupla2} {dupla2}{capotinho_info}'
                 )
 
+        if not Premiacao.objects.exists() and len(jogadores) >= 6:
+            ano_atual = date.today().year
+            resenhas = {
+                Premiacao.CATEGORIA_JUNINHO: [
+                    'Chegou tímido na quadra, mas terminou o ano jogando fino e dando trabalho.',
+                    'Revelação da temporada, evoluiu mais rápido que todo mundo.',
+                    'Primeira temporada completa e já cravou respeito na rede.',
+                ],
+                Premiacao.CATEGORIA_MANE: [
+                    'Cortou na rede com o jogo em 19x19 e ainda pediu revisão no VAR.',
+                    'Tomou três capotinhos seguidos na mesma manhã de domingo.',
+                    'Esqueceu a peteca, furou o saque decisivo e culpou o vento.',
+                ],
+                Premiacao.CATEGORIA_PIOR_DO_ANO: [
+                    'Liderou a tabela de baixo para cima do primeiro ao último trimestre.',
+                    'Eficiência histórica de quem joga pela resenha, não pelo placar.',
+                    'Prometeu virar o jogo no último trimestre e só aumentou a dívida de capotinhos.',
+                ],
+            }
+            categorias = [
+                Premiacao.CATEGORIA_JUNINHO,
+                Premiacao.CATEGORIA_MANE,
+                Premiacao.CATEGORIA_PIOR_DO_ANO,
+            ]
+            for idx, delta in enumerate((1, 2, 3)):
+                ano_premio = ano_atual - delta
+                escolhidos = random.sample(jogadores, 3)
+                for cat, jog in zip(categorias, escolhidos):
+                    Premiacao.objects.get_or_create(
+                        ano=ano_premio,
+                        categoria=cat,
+                        jogador=jog,
+                        defaults={'descricao': resenhas[cat][idx]},
+                    )
+            self.stdout.write(
+                f'  Premiações de exemplo criadas: {Premiacao.objects.count()}'
+            )
+
         self.stdout.write(
             self.style.SUCCESS('Dados de exemplo criados com sucesso!')
         )
         self.stdout.write(
             f'Total: {Jogador.objects.count()} jogadores, '
             f'{Dupla.objects.count()} duplas, '
-            f'{Partida.objects.count()} partidas'
+            f'{Partida.objects.count()} partidas, '
+            f'{Premiacao.objects.count()} premiações'
         )

@@ -1,0 +1,78 @@
+.material-chrome {
+  background: var(--bg-chrome);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  backdrop-filter: saturate(180%) blur(24px);
+}
+
+.material-glass {
+  background: var(--bg-sidebar);
+  -webkit-backdrop-filter: saturate(180%) blur(28px);
+  backdrop-filter: saturate(180%) blur(28px);
+  border: 0.5px solid var(--glass-inner-border);
+  box-shadow: var(--shadow-floating);
+}
+
+.material-card {
+  background: var(--bg-grouped-secondary);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.hairline-bottom {
+  border-bottom: var(--hairline) solid var(--separator);
+}
+
+.hairline-top {
+  border-top: var(--hairline) solid var(--separator);
+}
+
+.hairline-right {
+  border-right: var(--hairline) solid var(--separator);
+}
+
+.apple-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.apple-pill-blue {
+  background: var(--apple-blue-soft);
+  color: var(--apple-blue);
+}
+
+.apple-pill-green {
+  background: var(--apple-green-soft);
+  color: var(--apple-green-text);
+}
+
+.apple-pill-orange {
+  background: var(--apple-orange-soft);
+  color: var(--apple-orange-text);
+}
+
+.apple-pill-red {
+  background: var(--apple-red-soft);
+  color: var(--apple-red-text);
+}
+
+.apple-pill-teal {
+  background: var(--apple-teal-soft);
+  color: var(--apple-teal-text);
+}
+
+.apple-pill-yellow {
+  background: var(--apple-yellow-soft);
+  color: var(--apple-yellow-text);
+}
+
+.apple-pill-gray {
+  background: var(--fill-tertiary);
+  color: var(--label-secondary);
+}

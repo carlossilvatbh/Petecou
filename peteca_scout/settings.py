@@ -178,6 +178,9 @@ STATIC_ROOT = os.path.join(BASE_DIR, 'staticfiles')
 STATICFILES_DIRS = [
     os.path.join(BASE_DIR, 'static'),
 ]
+SPA_DIST_DIR = BASE_DIR / 'frontend' / 'dist'
+if SPA_DIST_DIR.exists():
+    STATICFILES_DIRS.append(('spa', SPA_DIST_DIR))
 
 # Static files storage (Django 4.2+)
 STORAGES = {
@@ -186,7 +189,7 @@ STORAGES = {
     },
     'staticfiles': {
         'BACKEND': (
-            'whitenoise.storage.CompressedManifestStaticFilesStorage'
+            'whitenoise.storage.CompressedStaticFilesStorage'
             if not DEBUG and 'test' not in sys.argv
             else 'django.contrib.staticfiles.storage.StaticFilesStorage'
         ),

@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.contrib.admin.views.main import ChangeList
 from django.db.models import Count, Q
 from django.utils.html import format_html
-from .models import Dupla, Jogador, LoginToken, Partida
+from .models import Dupla, Jogador, LoginToken, Partida, Premiacao
 from .utils import ranking_duplas, ranking_individual
 
 
@@ -213,3 +213,20 @@ class LoginTokenAdmin(admin.ModelAdmin):
             return 'Bloqueado'
         return 'Ativo'
     status_display.short_description = 'Status'
+
+
+@admin.register(Premiacao)
+class PremiacaoAdmin(admin.ModelAdmin):
+    list_display = ('ano', 'categoria', 'jogador', 'descricao_curta', 'criado_em')
+    list_filter = ('ano', 'categoria')
+    search_fields = ('jogador__nome', 'descricao')
+    ordering = ('-ano', 'categoria')
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related('jogador')
+
+    def descricao_curta(self, obj):
+        if not obj.descricao:
+            return '—'
+        return obj.descricao[:60] + ('...' if len(obj.descricao) > 60 else '')
+    descricao_curta.short_description = 'Descrição'
