@@ -1,14 +1,33 @@
+from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
-from django.contrib.auth.models import User
 
 
 class Jogador(models.Model):
     nome = models.CharField(max_length=100)
+    email = models.EmailField(
+        unique=True,
+        null=True,
+        blank=True,
+        help_text='Email autorizado para login via código único (OTT).'
+    )
     user = models.OneToOneField(
         User, on_delete=models.SET_NULL, null=True, blank=True,
         related_name='jogador'
     )
+
+    def clean(self):
+        """Normaliza o campo email para minúsculas ou None quando vazio."""
+        if self.email:
+            normalized = self.email.strip().lower()
+            self.email = normalized or None
+        else:
+            self.email = None
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return self.nome
@@ -77,8 +96,19 @@ class Partida(models.Model):
 
     def clean(self):
         """Validação personalizada"""
-        from django.core.exceptions import ValidationError
-        
+        if self.dupla1_id and self.dupla2_id:
+            if self.dupla1_id == self.dupla2_id:
+                raise ValidationError('Uma dupla não pode jogar contra si mesma.')
+            if self.dupla1.jogadores.filter(
+                pk__in=self.dupla2.jogadores.values_list('pk', flat=True)
+            ).exists():
+                raise ValidationError(
+                    'Um jogador não pode jogar nas duas duplas da mesma partida.'
+                )
+
+        if self.pontos_dupla1 is None or self.pontos_dupla2 is None:
+            return
+
         if self.pontos_dupla1 > 20:
             raise ValidationError('Pontos da dupla 1 não podem exceder 20.')
         if self.pontos_dupla2 > 20:
@@ -100,3 +130,41 @@ class Partida(models.Model):
         verbose_name = "Partida"
         verbose_name_plural = "Partidas"
         ordering = ['-data']
+
+
+class LoginToken(models.Model):
+    """Token único (OTT) para autenticação via código enviado por email."""
+
+    email = models.EmailField(db_index=True)
+    code_hash = models.CharField(max_length=64)
+    token_hash = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Token de Login (OTT)"
+        verbose_name_plural = "Tokens de Login (OTT)"
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['email', 'used_at', 'expires_at']),
+        ]
+
+    def __str__(self):
+        if self.created_at:
+            return f"OTT {self.email} ({self.created_at:%Y-%m-%d %H:%M})"
+        return f"OTT {self.email}"
+
+    def is_expired(self):
+        """Retorna True se o token estiver expirado."""
+        return timezone.now() > self.expires_at
+
+    def is_usable(self, max_attempts=5):
+        """Retorna True se o token ainda puder ser utilizado."""
+        return (
+            self.used_at is None
+            and not self.is_expired()
+            and self.attempts < max_attempts
+        )

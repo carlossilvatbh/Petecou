@@ -1,0 +1,13 @@
+Olá!
+
+Você solicitou acesso ao Peteca Scout com o email {{ email }}.
+
+Seu código de acesso único (6 dígitos):
+{{ codigo }}
+
+Se preferir, acesse diretamente pelo link único abaixo:
+{{ magic_link }}
+
+Este código e link são válidos por {{ expiracao_minutos }} minutos e podem ser utilizados apenas uma vez.
+
+Se você não solicitou este acesso, ignore este email.

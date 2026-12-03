@@ -11,39 +11,42 @@ echo "🔧 Collecting static files..."
 python manage.py collectstatic --noinput
 
 echo "🗄️ Running database migrations..."
-python manage.py makemigrations --noinput
-
-# Try normal migrate first
-echo "🔄 Attempting normal migration..."
-if ! python manage.py migrate --noinput; then
-    echo "❌ Normal migration failed, creating tables manually..."
-    python manage.py create_tables
-else
-    echo "✅ Normal migration successful"
-fi
+python manage.py migrate --noinput
 
 echo "🔍 Debugging database..."
 python manage.py debug_db || echo "⚠️ Debug failed, continuing..."
 
 echo "👤 Creating superuser if needed..."
-# Criar superuser automaticamente se não existir
+# Criar superuser automaticamente se a senha estiver configurada
 python manage.py shell -c "
+import os
 from django.contrib.auth import get_user_model
-User = get_user_model()
-if not User.objects.filter(username='admin').exists():
-    User.objects.create_superuser('admin', 'admin@petecou.com', 'petecou2025!')
-    print('✅ Superuser admin criado com sucesso!')
+
+password = os.environ.get('DJANGO_SUPERUSER_PASSWORD')
+if not password:
+    print(
+        '⚠️ DJANGO_SUPERUSER_PASSWORD não definida; '
+        'pulando criação de superuser.'
+    )
 else:
-    print('ℹ️ Superuser admin já existe.')
+    username = os.environ.get('DJANGO_SUPERUSER_USERNAME', 'admin')
+    email = os.environ.get('DJANGO_SUPERUSER_EMAIL', 'admin@petecou.com')
+    User = get_user_model()
+    if not User.objects.filter(username=username).exists():
+        User.objects.create_superuser(username, email, password)
+        print(f'✅ Superuser {username} criado com sucesso!')
+    else:
+        print(f'ℹ️ Superuser {username} já existe.')
 "
 
 echo "🎲 Creating sample data if needed..."
 # Criar dados de exemplo se não existirem partidas
 python manage.py shell -c "
+from django.core.management import call_command
 from jogos.models import Partida
+
 if not Partida.objects.exists():
-    import os
-    os.system('python manage.py criar_dados_exemplo')
+    call_command('criar_dados_exemplo')
     print('✅ Dados de exemplo criados!')
 else:
     print('ℹ️ Dados já existem, pulando criação de exemplo.')

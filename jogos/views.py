@@ -1,12 +1,38 @@
-from django.shortcuts import render, redirect
-from django.utils import timezone
-from django.contrib import messages
-from django.core.exceptions import ValidationError
-from django.http import JsonResponse
+import logging
+
 from django.conf import settings
-from .utils import ranking_individual, ranking_duplas, filtrar_por_periodo
-from .models import Dupla, Partida, Jogador
-from .forms import CadastroUsuarioForm
+from django.contrib import messages
+from django.contrib.auth import login
+from django.contrib.auth.decorators import login_required
+from django.db import connection
+from django.http import JsonResponse
+from django.shortcuts import redirect, render
+from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
+
+from .forms import LancarResultadoForm, SolicitarOTTForm, VerificarOTTForm
+from .models import Dupla
+from .ott import (
+    buscar_token_magic_link,
+    consumir_magic_link_ott,
+    emitir_token_ott,
+    normalize_email,
+    verificar_codigo_ott,
+)
+from .utils import filtrar_por_periodo, ranking_duplas, ranking_individual
+
+logger = logging.getLogger(__name__)
+
+
+def _get_safe_redirect_url(request, candidate):
+    """Return candidate URL only if it targets this host safely."""
+    if candidate and url_has_allowed_host_and_scheme(
+        candidate,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return candidate
+    return None
 
 
 def ranking_individual_view(request):
@@ -18,13 +44,8 @@ def ranking_individual_view(request):
     except (ValueError, TypeError):
         partidas_minimas = 3
 
-    # Filtra partidas por período
     partidas = filtrar_por_periodo(ano=ano, trimestre=trimestre)
-
-    # Calcula ranking
     ranking = ranking_individual(partidas)
-
-    # Filtra por número mínimo de partidas
     ranking = [j for j in ranking if j['partidas'] >= partidas_minimas]
 
     context = {
@@ -37,7 +58,7 @@ def ranking_individual_view(request):
             {'valor': '2', 'nome': '2º Trimestre'},
             {'valor': '3', 'nome': '3º Trimestre'},
             {'valor': '4', 'nome': '4º Trimestre'},
-        ]
+        ],
     }
 
     return render(request, 'jogos/ranking_individual.html', context)
@@ -52,13 +73,8 @@ def ranking_duplas_view(request):
     except (ValueError, TypeError):
         partidas_minimas = 2
 
-    # Filtra partidas por período
     partidas = filtrar_por_periodo(ano=ano, trimestre=trimestre)
-
-    # Calcula ranking
     ranking = ranking_duplas(partidas)
-
-    # Filtra por número mínimo de partidas
     ranking = [d for d in ranking if d['partidas'] >= partidas_minimas]
 
     context = {
@@ -71,7 +87,7 @@ def ranking_duplas_view(request):
             {'valor': '2', 'nome': '2º Trimestre'},
             {'valor': '3', 'nome': '3º Trimestre'},
             {'valor': '4', 'nome': '4º Trimestre'},
-        ]
+        ],
     }
 
     return render(request, 'jogos/ranking_duplas.html', context)
@@ -82,118 +98,162 @@ def home_view(request):
     return render(request, 'jogos/home.html')
 
 
-def lancar_resultado_view(request):
-    """View para jogadores lançarem resultados de partidas."""
-    duplas = Dupla.objects.all()
+def ott_login_request_view(request):
+    """Request a one-time access code/link for a pre-registered email."""
+    if request.user.is_authenticated:
+        return redirect('jogos:home')
+
+    next_url = _get_safe_redirect_url(
+        request,
+        request.GET.get('next') or request.POST.get('next'),
+    )
+    if next_url:
+        request.session['ott_next'] = next_url
 
     if request.method == 'POST':
-        try:
-            dupla1_id = request.POST.get('dupla1')
-            dupla2_id = request.POST.get('dupla2')
-            pontos_dupla1 = int(request.POST.get('pontos_dupla1'))
-            pontos_dupla2 = int(request.POST.get('pontos_dupla2'))
-            data = request.POST.get('data')
+        form = SolicitarOTTForm(request.POST)
+        if form.is_valid():
+            email = normalize_email(form.cleaned_data['email'])
+            _, _, _, rate_limited = emitir_token_ott(email, request)
+            request.session['ott_email'] = email
 
-            if dupla1_id == dupla2_id:
-                messages.error(request,
-                               'Uma dupla não pode jogar contra si mesma!')
-                return render(request, 'jogos/lancar_resultado.html',
-                              {'duplas': duplas})
+            if rate_limited:
+                messages.warning(
+                    request,
+                    'Aguarde alguns segundos antes de solicitar um novo código.',
+                )
+            else:
+                exp_minutes = getattr(settings, 'OTT_EXPIRATION_MINUTES', 10)
+                messages.info(
+                    request,
+                    'Se o email estiver previamente cadastrado, enviamos um '
+                    f'código de acesso único válido por {exp_minutes} minutos.',
+                )
+            return redirect('ott_verify')
+    else:
+        form = SolicitarOTTForm()
 
-            dupla1 = Dupla.objects.get(id=dupla1_id)
-            dupla2 = Dupla.objects.get(id=dupla2_id)
+    return render(request, 'jogos/login.html', {'form': form})
 
-            partida = Partida(
-                dupla1=dupla1,
-                dupla2=dupla2,
-                pontos_dupla1=pontos_dupla1,
-                pontos_dupla2=pontos_dupla2,
-                data=data if data else timezone.now().date()
+
+def ott_login_verify_view(request):
+    """Verify a 6-digit OTT code and sign the user in."""
+    if request.user.is_authenticated:
+        return redirect('jogos:home')
+
+    initial_email = request.session.get('ott_email', '')
+
+    if request.method == 'POST':
+        form = VerificarOTTForm(request.POST)
+        if form.is_valid():
+            email = form.cleaned_data['email']
+            codigo = form.cleaned_data['codigo']
+            user, error_msg = verificar_codigo_ott(email, codigo)
+            if user:
+                login(
+                    request,
+                    user,
+                    backend='django.contrib.auth.backends.ModelBackend',
+                )
+                request.session.pop('ott_email', None)
+                next_url = _get_safe_redirect_url(
+                    request,
+                    request.session.pop('ott_next', None),
+                )
+                messages.success(request, 'Login realizado com sucesso!')
+                return redirect(next_url or 'jogos:home')
+            messages.error(request, error_msg)
+    else:
+        form = VerificarOTTForm(
+            initial={'email': initial_email} if initial_email else None
+        )
+
+    return render(request, 'jogos/verificar_ott.html', {'form': form})
+
+
+def ott_magic_link_view(request, token):
+    """Confirm (GET) and consume (POST) a one-time magic login link."""
+    if request.method == 'POST':
+        user, error_msg = consumir_magic_link_ott(token)
+        if user:
+            login(
+                request,
+                user,
+                backend='django.contrib.auth.backends.ModelBackend',
             )
+            request.session.pop('ott_email', None)
+            next_url = _get_safe_redirect_url(
+                request,
+                request.session.pop('ott_next', None),
+            )
+            messages.success(request, 'Login realizado com sucesso!')
+            return redirect(next_url or 'jogos:home')
+        messages.error(request, error_msg)
+        return render(
+            request,
+            'jogos/confirmar_ott.html',
+            {'token_obj': None, 'token': token},
+        )
 
-            partida.clean()  # Valida as regras
-            partida.save()
+    token_obj = buscar_token_magic_link(token)
+    return render(
+        request,
+        'jogos/confirmar_ott.html',
+        {'token_obj': token_obj, 'token': token},
+    )
 
-            # Mensagem de sucesso com informação sobre capotinho
+
+def cadastro_view(request):
+    """Redirect legacy registration route to OTT login."""
+    messages.info(
+        request,
+        'O acesso é exclusivo para emails previamente cadastrados via código '
+        'de acesso único (OTT).',
+    )
+    return redirect('login')
+
+
+@login_required
+def lancar_resultado_view(request):
+    """View para jogadores autenticados lançarem resultados de partidas."""
+    duplas = Dupla.objects.prefetch_related('jogadores')
+
+    if request.method == 'POST':
+        form = LancarResultadoForm(request.POST)
+        if form.is_valid():
+            partida = form.save()
             vencedor = partida.vencedor()
-            msg = (f'Partida registrada: {partida.dupla1} '
-                   f'{partida.pontos_dupla1} x {partida.pontos_dupla2} '
-                   f'{partida.dupla2}. Vencedor: {vencedor}')
-
+            msg = (
+                f'Partida registrada: {partida.dupla1} '
+                f'{partida.pontos_dupla1} x {partida.pontos_dupla2} '
+                f'{partida.dupla2}. Vencedor: {vencedor}'
+            )
             if partida.tem_capotinho():
                 msg += f' - CAPOTINHO para {partida.dupla_capotinho()}!'
 
             messages.success(request, msg)
             return redirect('jogos:lancar_resultado')
-
-        except ValidationError as e:
-            error_msg = e.message if hasattr(e, 'message') else str(e)
-            messages.error(request, f'Erro na validação: {error_msg}')
-        except Exception as e:
-            messages.error(request, f'Erro ao registrar partida: {str(e)}')
+    else:
+        form = LancarResultadoForm(initial={'data': timezone.now().date()})
 
     context = {
         'duplas': duplas,
-        'hoje': timezone.now().date()
+        'hoje': timezone.now().date(),
+        'form': form,
     }
 
     return render(request, 'jogos/lancar_resultado.html', context)
 
 
 def health_check(request):
-    """View para verificar se o app está funcionando"""
-    import os
-
+    """Health check endpoint verifying database connectivity."""
     try:
-        # Test database connection
-        from django.db import connection
         with connection.cursor() as cursor:
             cursor.execute("SELECT 1")
-            db_status = 'connected'
-    except Exception as e:
-        db_status = f'error: {str(e)}'
-
-    return JsonResponse({
-        'status': 'ok',
-        'debug': settings.DEBUG,
-        'database': db_status,
-        'database_url_configured': bool(os.environ.get('DATABASE_URL')),
-        'secret_key_configured': bool(os.environ.get('SECRET_KEY')),
-        'render_hostname': (os.environ.get('RENDER_EXTERNAL_HOSTNAME') or
-                            'not set'),
-        'allowed_hosts': settings.ALLOWED_HOSTS,
-    })
-
-
-def _test_db_connection():
-    """Testa conexão com banco de dados"""
-    try:
-        from django.db import connection
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT 1")
-            return True
+        return JsonResponse({'status': 'ok', 'database': 'connected'})
     except Exception:
-        return False
-
-
-def cadastro_view(request):
-    """View para cadastro de novos usuários/jogadores."""
-    if request.user.is_authenticated:
-        return redirect('jogos:home')
-
-    if request.method == 'POST':
-        form = CadastroUsuarioForm(request.POST)
-        if form.is_valid():
-            user = form.save()
-            # Create associated Jogador
-            nome_completo = form.cleaned_data['nome_completo']
-            Jogador.objects.create(nome=nome_completo, user=user)
-            messages.success(
-                request,
-                'Cadastro realizado com sucesso! Faça login para continuar.'
-            )
-            return redirect('login')
-    else:
-        form = CadastroUsuarioForm()
-
-    return render(request, 'jogos/cadastro.html', {'form': form})
+        logger.exception("Database health check failed")
+        return JsonResponse(
+            {'status': 'error', 'database': 'disconnected'},
+            status=503,
+        )
