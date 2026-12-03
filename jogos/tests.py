@@ -668,3 +668,41 @@ class RankingAPIsAndQueryPerformanceTestCase(TestCase):
         d_stats = self.client.get(reverse('api_dupla_stats', args=[duplas[0].pk]))
         self.assertEqual(d_stats.status_code, 200)
         self.assertGreater(d_stats.json()['stats']['partidas'], 0)
+
+
+class SESv2EmailBackendTestCase(TestCase):
+    """Tests for custom Amazon SES v2 HTTP API email backend."""
+
+    def test_send_messages_calls_sesv2_send_email(self):
+        from unittest.mock import MagicMock, patch
+        from django.core.mail import EmailMessage
+        from .email_backend import SESv2EmailBackend
+
+        mock_client = MagicMock()
+        with self.settings(
+            AWS_SES_REGION_NAME='eu-central-2',
+            AWS_SES_ACCESS_KEY_ID='AKIATESTKEY',
+            AWS_SES_SECRET_ACCESS_KEY='secrettestkey',
+            DEFAULT_FROM_EMAIL='Peteca Scout <petecou@oikoswallet.ch>',
+        ), patch('jogos.email_backend.boto3.client', return_value=mock_client) as client_factory:
+            backend = SESv2EmailBackend()
+            msg = EmailMessage(
+                subject='Código OTT',
+                body='Seu código é 123456.',
+                to=['jogador@example.com'],
+            )
+            sent = backend.send_messages([msg])
+
+        self.assertEqual(sent, 1)
+        client_factory.assert_called_once_with(
+            'sesv2',
+            region_name='eu-central-2',
+            aws_access_key_id='AKIATESTKEY',
+            aws_secret_access_key='secrettestkey',
+        )
+        mock_client.send_email.assert_called_once()
+        kwargs = mock_client.send_email.call_args.kwargs
+        self.assertEqual(kwargs['FromEmailAddress'], 'Peteca Scout <petecou@oikoswallet.ch>')
+        self.assertEqual(kwargs['Destination'], {'ToAddresses': ['jogador@example.com']})
+        self.assertIsInstance(kwargs['Content']['Raw']['Data'], bytes)
+        self.assertIn(b'jogador@example.com', kwargs['Content']['Raw']['Data'])
