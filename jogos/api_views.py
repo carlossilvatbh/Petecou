@@ -80,6 +80,7 @@ def _serialize_partida(partida: Partida) -> dict:
         'dupla2': _serialize_dupla(partida.dupla2),
         'pontos_dupla1': partida.pontos_dupla1,
         'pontos_dupla2': partida.pontos_dupla2,
+        'vai_a_dois': partida.vai_a_dois,
         'vencedor_id': vencedor.id,
         'perdedor_id': perdedor.id,
         'tem_capotinho': capotinho,
@@ -452,6 +453,9 @@ def api_partidas(request):
             partidas_qs = partidas_qs.filter(Q(dupla1_id=did) | Q(dupla2_id=did))
 
     only_capotinho = str(request.GET.get('capotinho', '')).lower() in {'1', 'true', 'yes'}
+    only_vai_a_dois = str(request.GET.get('vai_a_dois', '')).lower() in {'1', 'true', 'yes'}
+    if only_vai_a_dois:
+        partidas_qs = partidas_qs.filter(vai_a_dois=True)
     limit = _parse_int_param(request.GET.get('limit'), 40, min_value=1, max_value=200)
     offset = _parse_int_param(request.GET.get('offset'), 0, min_value=0)
 
@@ -509,6 +513,8 @@ def _create_partida(request):
     )
     if partida.tem_capotinho():
         msg += f' - CAPOTINHO para {partida.dupla_capotinho()}!'
+    elif partida.vai_a_dois:
+        msg += ' (Vai a 2!)'
 
     return JsonResponse(
         {

@@ -18,6 +18,7 @@ export const useMatchesStore = defineStore('matches', () => {
   const filterTrimestre = ref<string>('')
   const filterJogadorId = ref<number | null>(null)
   const filterCapotinho = ref(false)
+  const filterVaiADois = ref(false)
 
   async function fetchPartidas(append = false) {
     if (append) {
@@ -33,6 +34,7 @@ export const useMatchesStore = defineStore('matches', () => {
         trimestre: filterTrimestre.value,
         jogador_id: filterJogadorId.value,
         capotinho: filterCapotinho.value || undefined,
+        vai_a_dois: filterVaiADois.value || undefined,
         limit: 40,
         offset,
       })
@@ -71,6 +73,7 @@ export const useMatchesStore = defineStore('matches', () => {
     dupla2: number
     pontos_dupla1: number
     pontos_dupla2: number
+    vai_a_dois?: boolean
     data?: string
   }) {
     const res = await api.createPartida(payload)
@@ -92,6 +95,7 @@ export const useMatchesStore = defineStore('matches', () => {
     filterTrimestre,
     filterJogadorId,
     filterCapotinho,
+    filterVaiADois,
     fetchPartidas,
     fetchDuplasAndJogadores,
     createDupla,

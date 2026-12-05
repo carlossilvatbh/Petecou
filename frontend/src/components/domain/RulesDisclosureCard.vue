@@ -21,7 +21,7 @@ const expanded = ref(false)
         <div>
           <div class="text-headline">Regras Oficiais da Peteca</div>
           <div class="text-footnote rules-card__sub">
-            20 pontos, diferença de 2 e regra do Capotinho
+            Partidas até 20 pontos, Vai a 2 (19×19) e Capotinho
           </div>
         </div>
       </div>
@@ -36,9 +36,19 @@ const expanded = ref(false)
       <div class="rules-card__item">
         <span class="rules-card__icon rules-card__icon--blue"><Trophy :size="15" /></span>
         <div>
-          <div class="text-subheadline rules-card__item-title">Pontuação máxima: 20 pontos</div>
+          <div class="text-subheadline rules-card__item-title">Toda partida termina em 20 pontos</div>
           <div class="text-footnote rules-card__item-desc">
-            Vence quem alcançar 20 pontos ou fechar com vantagem mínima de 2 pontos. Não há empates.
+            A dupla vencedora sempre fecha em 20 pontos (de 20×0 até 20×19). Não há empates.
+          </div>
+        </div>
+      </div>
+
+      <div class="rules-card__item">
+        <span class="rules-card__icon rules-card__icon--indigo"><Zap :size="15" /></span>
+        <div>
+          <div class="text-subheadline rules-card__item-title">Vai a 2 (19 × 19)</div>
+          <div class="text-footnote rules-card__item-desc">
+            Quando o jogo fica 19 × 19, quem fizer 2 pontos seguidos vence. Registre 20 × 19 e marque a opção <strong>Vai a 2</strong>.
           </div>
         </div>
       </div>
@@ -146,6 +156,11 @@ const expanded = ref(false)
 .rules-card__icon--green {
   background: var(--apple-green-soft);
   color: var(--apple-green);
+}
+
+.rules-card__icon--indigo {
+  background: var(--apple-indigo-soft);
+  color: var(--apple-indigo);
 }
 
 .rules-card__item-title {

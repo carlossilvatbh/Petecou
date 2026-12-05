@@ -162,6 +162,7 @@ export const api = {
     jogador_id?: number | null
     dupla_id?: number | null
     capotinho?: boolean
+    vai_a_dois?: boolean
     limit?: number
     offset?: number
   }) =>
@@ -178,6 +179,7 @@ export const api = {
     dupla2: number
     pontos_dupla1: number
     pontos_dupla2: number
+    vai_a_dois?: boolean
     data?: string
   }) =>
     request<{ partida: Partida; message: string }>('/api/partidas/', {

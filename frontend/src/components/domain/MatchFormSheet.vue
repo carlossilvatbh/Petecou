@@ -10,6 +10,7 @@ import {
   Plus,
   Trophy,
   UserPlus,
+  Zap,
 } from 'lucide-vue-next'
 import AppleAlertDialog from '@/components/apple/AppleAlertDialog.vue'
 import AppleAvatar from '@/components/apple/AppleAvatar.vue'
@@ -42,6 +43,7 @@ const dupla1Id = ref<number | ''>('')
 const dupla2Id = ref<number | ''>('')
 const pontos1 = ref<number>(20)
 const pontos2 = ref<number>(15)
+const vaiADois = ref(false)
 const dataPartida = ref<string>(isoToday(0))
 
 const creatingSlot = ref<1 | 2 | null>(null)
@@ -59,6 +61,7 @@ watch(
     if (!open) {
       creatingSlot.value = null
       serverError.value = ''
+      vaiADois.value = false
       return
     }
     try {
@@ -68,6 +71,18 @@ watch(
     }
   },
 )
+
+const isTwentyNineteen = computed(() => {
+  const p1 = Number(pontos1.value)
+  const p2 = Number(pontos2.value)
+  return (p1 === 20 && p2 === 19) || (p1 === 19 && p2 === 20)
+})
+
+watch(isTwentyNineteen, (val) => {
+  if (!val) {
+    vaiADois.value = false
+  }
+})
 
 const dupla1Obj = computed<Dupla | undefined>(() =>
   matches.duplas.find((d) => d.id === Number(dupla1Id.value)),
@@ -106,16 +121,17 @@ const validation = computed(() => {
   }
   const maxP = Math.max(p1, p2)
   const minP = Math.min(p1, p2)
-  if (maxP < 20 && maxP - minP < 2) {
+  if (maxP !== 20) {
     return {
       valid: false,
-      reason: 'O jogo deve terminar em 20 pontos ou com diferença mínima de 2 pontos.',
+      reason: 'Toda partida deve terminar em 20 pontos para a dupla vencedora.',
     }
   }
 
   const vencedor = p1 > p2 ? dupla1Obj.value : dupla2Obj.value
   const perdedor = p1 < p2 ? dupla1Obj.value : dupla2Obj.value
   const isCapotinho = minP <= 10
+  const isVaiADois = isTwentyNineteen.value && vaiADois.value
   return {
     valid: true,
     reason: '',
@@ -123,6 +139,8 @@ const validation = computed(() => {
     perdedor,
     minP,
     isCapotinho,
+    isTwentyNineteen: isTwentyNineteen.value,
+    isVaiADois,
   }
 })
 
@@ -193,12 +211,18 @@ async function persistMatch() {
       dupla2: dupla2Obj.value.id,
       pontos_dupla1: Number(pontos1.value),
       pontos_dupla2: Number(pontos2.value),
+      vai_a_dois: validation.value.isVaiADois,
       data: dataPartida.value || undefined,
     })
     confirmCapotinhoOpen.value = false
     ui.matchSheetOpen = false
+    const toastTitle = res.partida.tem_capotinho
+      ? 'Partida + Capotinho registrados!'
+      : res.partida.vai_a_dois
+        ? 'Partida no Vai a 2 registrada!'
+        : 'Partida registrada!'
     ui.showToast(
-      res.partida.tem_capotinho ? 'Partida + Capotinho registrados!' : 'Partida registrada!',
+      toastTitle,
       'success',
       `${res.partida.dupla1.nome} ${res.partida.pontos_dupla1} × ${res.partida.pontos_dupla2} ${res.partida.dupla2.nome}`,
     )
@@ -225,7 +249,7 @@ function goLoginFromSheet() {
   <AppleSheet
     :open="ui.matchSheetOpen"
     title="Lançar Resultado"
-    subtitle="Placar oficial até 20 pontos"
+    subtitle="Toda partida termina em 20 pontos"
     width="lg"
     @close="ui.matchSheetOpen = false"
   >
@@ -453,6 +477,30 @@ function goLoginFromSheet() {
         </AppleCard>
       </div>
 
+      <!-- Vai a 2 (quando 20 x 19) -->
+      <div v-if="isTwentyNineteen" class="vai-a-dois-card">
+        <div class="vai-a-dois-card__info">
+          <div class="vai-a-dois-card__title">
+            <Zap :size="15" />
+            <span class="text-subheadline">Decidido no Vai a 2</span>
+          </div>
+          <p class="text-caption-1 vai-a-dois-card__desc">
+            Empatou em 19 × 19 e o vencedor fez 2 pontos seguidos.
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          :aria-checked="vaiADois"
+          aria-label="Marcar partida como Vai a 2"
+          class="ios-switch"
+          :class="{ 'is-on': vaiADois }"
+          @click="vaiADois = !vaiADois"
+        >
+          <span class="ios-switch__thumb" />
+        </button>
+      </div>
+
       <!-- Data da partida -->
       <div class="match-date-row">
         <div class="match-date-row__chips">
@@ -490,6 +538,16 @@ function goLoginFromSheet() {
         <div class="text-footnote">
           <strong>CAPOTINHO!</strong> {{ validation.vencedor?.nome }} vence e
           {{ validation.perdedor?.nome }} fica com {{ validation.minP }} pontos.
+        </div>
+      </div>
+      <div
+        v-else-if="validation.isVaiADois"
+        class="match-banner match-banner--vai-a-dois"
+      >
+        <Zap :size="18" />
+        <div class="text-footnote">
+          <strong>VAI A 2!</strong> {{ validation.vencedor?.nome }} fechou
+          {{ pontos1 }} × {{ pontos2 }} após empate em 19 × 19.
         </div>
       </div>
       <div v-else class="match-banner match-banner--ok">
@@ -720,6 +778,70 @@ function goLoginFromSheet() {
 .match-banner--capotinho {
   background: var(--apple-orange-soft);
   color: var(--apple-orange-text);
+}
+
+.match-banner--vai-a-dois {
+  background: var(--apple-indigo-soft);
+  color: var(--apple-indigo);
+}
+
+.vai-a-dois-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--bg-grouped-secondary);
+  box-shadow: var(--shadow-card);
+}
+
+.vai-a-dois-card__info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vai-a-dois-card__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--apple-indigo);
+}
+
+.vai-a-dois-card__desc {
+  color: var(--label-secondary);
+}
+
+.ios-switch {
+  position: relative;
+  width: 50px;
+  height: 30px;
+  border-radius: 9999px;
+  background: var(--fill-secondary);
+  transition: background-color 180ms var(--ease-ios);
+  flex-shrink: 0;
+  padding: 2px;
+}
+
+.ios-switch.is-on {
+  background: var(--apple-indigo);
+}
+
+.ios-switch__thumb {
+  display: block;
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+  transform: translateX(0);
+  transition: transform 180ms var(--ease-ios);
+}
+
+.ios-switch.is-on .ios-switch__thumb {
+  transform: translateX(20px);
 }
 
 .match-banner--error {

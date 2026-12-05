@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Flame } from 'lucide-vue-next'
+import { Flame, Zap } from 'lucide-vue-next'
 import AppleAvatar from '@/components/apple/AppleAvatar.vue'
 import AppleCard from '@/components/apple/AppleCard.vue'
 import { useUiStore } from '@/stores/ui'
@@ -30,10 +30,16 @@ function openDupla(dupla: Dupla) {
         {{ formatShortDate(partida.data) }}
       </span>
       <span v-else class="text-caption-1 match-card__date">Partida #{{ partida.id }}</span>
-      <span v-if="partida.tem_capotinho" class="apple-pill apple-pill-orange">
-        <Flame :size="12" :stroke-width="2.4" />
-        Capotinho
-      </span>
+      <div class="match-card__badges">
+        <span v-if="partida.vai_a_dois" class="apple-pill apple-pill-indigo">
+          <Zap :size="12" :stroke-width="2.4" />
+          Vai a 2
+        </span>
+        <span v-if="partida.tem_capotinho" class="apple-pill apple-pill-orange">
+          <Flame :size="12" :stroke-width="2.4" />
+          Capotinho
+        </span>
+      </div>
     </div>
 
     <div class="match-card__rows">
@@ -112,6 +118,13 @@ function openDupla(dupla: Dupla) {
 
 .match-card__date {
   color: var(--label-secondary);
+}
+
+.match-card__badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .match-card__rows {

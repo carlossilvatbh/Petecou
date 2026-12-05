@@ -150,8 +150,8 @@ class DuplaAdmin(admin.ModelAdmin):
 @admin.register(Partida)
 class PartidaAdmin(admin.ModelAdmin):
     list_display = ('data', 'dupla1', 'pontos_dupla1', 'dupla2',
-                    'pontos_dupla2', 'vencedor_display', 'capotinho_display')
-    list_filter = ('data', 'dupla1__jogadores', 'dupla2__jogadores')
+                    'pontos_dupla2', 'vai_a_dois', 'vencedor_display', 'capotinho_display')
+    list_filter = ('data', 'vai_a_dois', 'dupla1__jogadores', 'dupla2__jogadores')
     date_hierarchy = 'data'
     actions = [gerar_ranking_individual, gerar_ranking_duplas]
     

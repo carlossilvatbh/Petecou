@@ -16,6 +16,7 @@ export interface Partida {
   dupla2: Dupla
   pontos_dupla1: number
   pontos_dupla2: number
+  vai_a_dois: boolean
   vencedor_id: number
   perdedor_id: number
   tem_capotinho: boolean

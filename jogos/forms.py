@@ -89,6 +89,10 @@ class LancarResultadoForm(forms.ModelForm):
         label='Data da Partida',
         widget=forms.DateInput(attrs={'type': 'date'}),
     )
+    vai_a_dois = forms.BooleanField(
+        required=False,
+        label='Vai a 2',
+    )
 
     class Meta:
         model = Partida
@@ -98,6 +102,7 @@ class LancarResultadoForm(forms.ModelForm):
             'pontos_dupla1',
             'pontos_dupla2',
             'data',
+            'vai_a_dois',
         ]
 
     def clean_data(self):

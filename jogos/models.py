@@ -58,6 +58,11 @@ class Partida(models.Model):
     )
     pontos_dupla1 = models.PositiveIntegerField()
     pontos_dupla2 = models.PositiveIntegerField()
+    vai_a_dois = models.BooleanField(
+        default=False,
+        verbose_name='Vai a 2',
+        help_text='Indica se a partida ficou 19 x 19 e foi decidida no "vai a 2" (2 pontos seguidos).'
+    )
 
     def __str__(self):
         capotinho_info = ""
@@ -68,10 +73,12 @@ class Partida(models.Model):
             elif (self.pontos_dupla2 <= 10 and
                   self.pontos_dupla2 < self.pontos_dupla1):
                 capotinho_info = " (Capotinho dupla2)"
-        
+
+        vai_a_dois_info = " (Vai a 2)" if self.vai_a_dois else ""
+
         return (f"{self.dupla1} x {self.dupla2} "
                 f"({self.pontos_dupla1} - {self.pontos_dupla2})"
-                f"{capotinho_info}")
+                f"{capotinho_info}{vai_a_dois_info}")
 
     def vencedor(self):
         if self.pontos_dupla1 > self.pontos_dupla2:
@@ -115,12 +122,14 @@ class Partida(models.Model):
             raise ValidationError('Pontos da dupla 2 não podem exceder 20.')
         if self.pontos_dupla1 == self.pontos_dupla2:
             raise ValidationError('Não pode haver empate.')
-        if max(self.pontos_dupla1, self.pontos_dupla2) < 20:
-            if abs(self.pontos_dupla1 - self.pontos_dupla2) < 2:
-                raise ValidationError(
-                    'Jogo deve terminar em 20 pontos ou com '
-                    'diferença mínima de 2 pontos.'
-                )
+        if max(self.pontos_dupla1, self.pontos_dupla2) != 20:
+            raise ValidationError(
+                'Toda partida deve terminar em 20 pontos para a dupla vencedora.'
+            )
+        if self.vai_a_dois and min(self.pontos_dupla1, self.pontos_dupla2) != 19:
+            raise ValidationError(
+                'O "Vai a 2" só pode ser marcado em partidas que terminaram em 20 x 19.'
+            )
 
     def save(self, *args, **kwargs):
         self.clean()

@@ -404,7 +404,11 @@ class PartidaAndDuplaAPITestCase(TestCase):
             Partida(dupla1=self.d1, dupla2=self.d2, pontos_dupla1=18, pontos_dupla2=18),
             Partida(dupla1=self.d1, dupla2=self.d2, pontos_dupla1=21, pontos_dupla2=15),
             Partida(dupla1=self.d1, dupla2=self.d2, pontos_dupla1=15, pontos_dupla2=22),
+            Partida(dupla1=self.d1, dupla2=self.d2, pontos_dupla1=18, pontos_dupla2=15),
+            Partida(dupla1=self.d1, dupla2=self.d2, pontos_dupla1=19, pontos_dupla2=17),
             Partida(dupla1=self.d1, dupla2=self.d2, pontos_dupla1=19, pontos_dupla2=18),
+            Partida(dupla1=self.d1, dupla2=self.d2, pontos_dupla1=20, pontos_dupla2=18, vai_a_dois=True),
+            Partida(dupla1=self.d1, dupla2=self.d2, pontos_dupla1=20, pontos_dupla2=10, vai_a_dois=True),
         ]
         for partida in invalid_cases:
             with self.assertRaises(ValidationError):
@@ -432,12 +436,58 @@ class PartidaAndDuplaAPITestCase(TestCase):
             {'dupla1': self.d1.pk, 'dupla2': self.d_overlap.pk, 'pontos_dupla1': 20, 'pontos_dupla2': 15},
             {'dupla1': self.d1.pk, 'dupla2': self.d2.pk, 'pontos_dupla1': 18, 'pontos_dupla2': 18},
             {'dupla1': self.d1.pk, 'dupla2': self.d2.pk, 'pontos_dupla1': 21, 'pontos_dupla2': 15},
+            {'dupla1': self.d1.pk, 'dupla2': self.d2.pk, 'pontos_dupla1': 18, 'pontos_dupla2': 15},
+            {'dupla1': self.d1.pk, 'dupla2': self.d2.pk, 'pontos_dupla1': 19, 'pontos_dupla2': 17},
             {'dupla1': self.d1.pk, 'dupla2': self.d2.pk, 'pontos_dupla1': 19, 'pontos_dupla2': 18},
+            {'dupla1': self.d1.pk, 'dupla2': self.d2.pk, 'pontos_dupla1': 20, 'pontos_dupla2': 18, 'vai_a_dois': True},
+            {'dupla1': self.d1.pk, 'dupla2': self.d2.pk, 'pontos_dupla1': 20, 'pontos_dupla2': 10, 'vai_a_dois': True},
         ]
         for payload in bad_payloads:
             resp = _post_json(self.client, url, payload)
             self.assertEqual(resp.status_code, 400)
             self.assertEqual(Partida.objects.count(), 0)
+
+    def test_create_partida_vai_a_dois_and_filter(self):
+        self.client.force_login(self.user)
+        url = reverse('api_partidas')
+
+        # 20 x 19 with vai_a_dois=True
+        resp1 = _post_json(
+            self.client,
+            url,
+            {
+                'dupla1': self.d1.pk,
+                'dupla2': self.d2.pk,
+                'pontos_dupla1': 20,
+                'pontos_dupla2': 19,
+                'vai_a_dois': True,
+            },
+        )
+        self.assertEqual(resp1.status_code, 201)
+        self.assertTrue(resp1.json()['partida']['vai_a_dois'])
+        self.assertIn('Vai a 2', resp1.json()['message'])
+
+        # 20 x 19 with vai_a_dois=False
+        resp2 = _post_json(
+            self.client,
+            url,
+            {
+                'dupla1': self.d1.pk,
+                'dupla2': self.d2.pk,
+                'pontos_dupla1': 19,
+                'pontos_dupla2': 20,
+                'vai_a_dois': False,
+            },
+        )
+        self.assertEqual(resp2.status_code, 201)
+        self.assertFalse(resp2.json()['partida']['vai_a_dois'])
+
+        # Filter by vai_a_dois=true returns only the first match
+        filtered = self.client.get(url + '?vai_a_dois=true')
+        self.assertEqual(filtered.status_code, 200)
+        self.assertEqual(filtered.json()['total'], 1)
+        self.assertTrue(filtered.json()['partidas'][0]['vai_a_dois'])
+        self.assertEqual(filtered.json()['partidas'][0]['id'], resp1.json()['partida']['id'])
 
     def test_create_partida_saves_valid_match_and_capotinho(self):
         self.client.force_login(self.user)

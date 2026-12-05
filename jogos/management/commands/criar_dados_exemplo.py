@@ -58,25 +58,14 @@ class Command(BaseCommand):
             data_partida = inicio + timedelta(days=random.randint(0, 180))
             dupla1, dupla2 = random.choice(duplas_validas)
             
-            # Gerar pontuações seguindo as novas regras (máximo 20)
-            # 70% das partidas terminam em 20 pontos
-            if random.random() < 0.7:
-                # Uma dupla chega a 20
-                pontos_vencedor = 20
-                # Perdedor pode fazer entre 8 e 19 pontos
-                pontos_perdedor = random.randint(8, 19)
-                # 20% chance de capotinho (perdedor ≤ 10)
-                if random.random() < 0.2:
-                    pontos_perdedor = random.randint(5, 10)
+            # Gerar pontuações seguindo a regra oficial (toda partida termina em 20)
+            pontos_vencedor = 20
+            if random.random() < 0.2:
+                # 20% chance de capotinho (perdedor <= 10)
+                pontos_perdedor = random.randint(5, 10)
             else:
-                # Jogo termina antes dos 20 com diferença mínima de 2
-                pontos_base = random.randint(15, 19)
-                diferenca = random.randint(2, 5)
-                pontos_vencedor = pontos_base
-                pontos_perdedor = pontos_base - diferenca
-                # Garantir que não seja negativo
-                if pontos_perdedor < 0:
-                    pontos_perdedor = 0
+                pontos_perdedor = random.randint(11, 19)
+            vai_a_dois = pontos_perdedor == 19 and random.random() < 0.6
             
             # Decidir qual dupla vence aleatoriamente
             if random.random() < 0.5:
@@ -93,6 +82,7 @@ class Command(BaseCommand):
                 defaults={
                     'pontos_dupla1': pontos_dupla1,
                     'pontos_dupla2': pontos_dupla2,
+                    'vai_a_dois': vai_a_dois,
                 }
             )
             

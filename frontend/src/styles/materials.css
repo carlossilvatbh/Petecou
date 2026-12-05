@@ -72,6 +72,11 @@
   color: var(--apple-yellow-text);
 }
 
+.apple-pill-indigo {
+  background: var(--apple-indigo-soft);
+  color: var(--apple-indigo);
+}
+
 .apple-pill-gray {
   background: var(--fill-tertiary);
   color: var(--label-secondary);

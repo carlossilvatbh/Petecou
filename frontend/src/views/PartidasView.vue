@@ -14,16 +14,22 @@ import { formatFullDate } from '@/utils/formatters'
 const matches = useMatchesStore()
 const ui = useUiStore()
 
-const capotinhoMode = computed({
-  get: () => (matches.filterCapotinho ? 'capotinho' : 'all'),
+const filterMode = computed({
+  get: () => {
+    if (matches.filterCapotinho) return 'capotinho'
+    if (matches.filterVaiADois) return 'vai_a_dois'
+    return 'all'
+  },
   set: (v: string) => {
     matches.filterCapotinho = v === 'capotinho'
+    matches.filterVaiADois = v === 'vai_a_dois'
   },
 })
 
 const modeOptions = [
   { value: 'all', label: 'Todas' },
-  { value: 'capotinho', label: 'Só Capotinhos' },
+  { value: 'capotinho', label: 'Capotinhos' },
+  { value: 'vai_a_dois', label: 'Vai a 2' },
 ]
 
 onMounted(async () => {
@@ -36,6 +42,7 @@ watch(
     () => matches.filterTrimestre,
     () => matches.filterJogadorId,
     () => matches.filterCapotinho,
+    () => matches.filterVaiADois,
   ],
   () => {
     void matches.fetchPartidas(false)
@@ -84,7 +91,7 @@ function onJogadorChange(e: Event) {
     <main class="page-content">
       <AppleCard padding="sm" class="filters-bar">
         <AppleSegmentedControl
-          v-model="capotinhoMode"
+          v-model="filterMode"
           :options="modeOptions"
           aria-label="Filtrar partidas"
         />
